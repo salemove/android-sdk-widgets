@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Fixtures for UpgradeDialogIconTest. They live in the `debug` source set for the reason given in
+    `glia_theme_overlays_test_themes.xml`.
+-->
+<resources>
+
+    <!-- Gives the two upgrade icons different drawables, so a test can tell which attribute was read. -->
+    <style name="Test.Glia.Customization.UpgradeIcons" parent="">
+        <item name="gliaIconUpgradeVideoDialog">@drawable/glia_test_customization_icon</item>
+        <item name="gliaIconUpgradeAudioDialog">@drawable/glia_test_legacy_icon</item>
+    </style>
+
+</resources>

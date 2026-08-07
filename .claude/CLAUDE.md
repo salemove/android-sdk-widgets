@@ -35,10 +35,9 @@ app/                    # Demo app
 - All SDK dependencies through `Dependencies.*`
 - Lazy initialization with `by lazy`
 
-**Unified Theme System**: Remote JSON config via `GliaWidgetsConfig.setUiJsonRemoteConfig()`
-- Location: `view/unifiedui/`
-- All UI styling flows through this system
-- Legacy `UiTheme.kt` is deprecated
+**Theming**: two layers, applied in this order
+- `GliaTheme` style: integrators override `glia*` attributes. Layouts use `?attr/glia*`, code reads them with the `gliaAttr*` helpers in `helper/GliaThemeOverlays.kt`
+- Unified theme: remote JSON via `GliaWidgetsConfig.setUiJsonRemoteConfig()`, in `view/unifiedui/`, applied last
 
 **Reactive**: RxJava 3 with RxAndroid
 - `io.reactivex.rxjava3.*` namespace

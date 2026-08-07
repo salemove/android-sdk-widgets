@@ -67,6 +67,15 @@
 
     <style name="Test.Glia.Legacy.ActivityStyleWithoutChatStyle" parent="Theme.MaterialComponents.DayNight.NoActionBar" />
 
+    <!-- A legacy chain that also sets items directly on the `gliaChatStyle` style, which no longer apply. -->
+    <style name="Test.Glia.Legacy.ChatStyleWithDirectItems" parent="Test.Glia.Legacy.ChatStyle">
+        <item name="whiteLabel">true</item>
+    </style>
+
+    <style name="Test.Glia.Theme.WithLegacyDirectItems" parent="Theme.Glia.Internal">
+        <item name="gliaChatStyle">@style/Test.Glia.Legacy.ChatStyleWithDirectItems</item>
+    </style>
+
     <!-- =========================== New mechanism fixtures ============================= -->
 
     <!--
@@ -103,6 +112,11 @@
     <style name="Test.Glia.Customization.FontFamilyName" parent="">
         <item name="fontFamily">sans-serif-medium</item>
         <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <!-- A `GliaTheme` stand-in with a parent theme, which would replace the Glia screen's window attributes. -->
+    <style name="Test.Glia.Customization.WithThemeParent" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="gliaBrandPrimaryColor">@color/glia_test_customization_brand</item>
     </style>
 
     <!-- Plain host-app theme, deliberately not a Glia theme: used to test `wrapWithGliaTheme`. -->

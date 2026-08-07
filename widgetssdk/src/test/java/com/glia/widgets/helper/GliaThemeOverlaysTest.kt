@@ -2,16 +2,24 @@ package com.glia.widgets.helper
 
 import android.content.Context
 import android.content.res.Resources
+import android.mock
+import android.unMock
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import androidx.annotation.AttrRes
 import androidx.annotation.StyleRes
 import androidx.core.content.ContextCompat
 import com.glia.widgets.R
+import io.mockk.Runs
+import io.mockk.every
+import io.mockk.just
+import io.mockk.verify
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -385,4 +393,86 @@ internal class GliaThemeOverlaysTest {
     }
 
     // endregion
+
+    // region diagnostics
+
+    @Before
+    fun setUpLogger() {
+        Logger.mock()
+        every { Logger.i(any(), any(), any()) } just Runs
+        resetGliaThemeDiagnostics()
+    }
+
+    @After
+    fun tearDownLogger() {
+        Logger.unMock()
+    }
+
+    private fun verifyLegacyMechanismLogged(count: Int, legacyDirectItems: Boolean) {
+        verify(exactly = count) {
+            Logger.i(
+                any(),
+                "Legacy gliaChatStyle theming detected",
+                mapOf("legacy_direct_items" to "$legacyDirectItems")
+            )
+        }
+    }
+
+    private fun verifyParentThemeLogged(count: Int) {
+        verify(exactly = count) {
+            Logger.i(any(), "GliaTheme sets android:windowBackground, most likely through a parent theme")
+        }
+    }
+
+    private fun verifyNoWarnings() {
+        verify(exactly = 0) { Logger.w(any(), any()) }
+        verify(exactly = 0) { Logger.w(any(), any(), any()) }
+    }
+
+    @Test
+    fun `the legacy mechanism is logged once per process`() {
+        repeat(2) { themed(R.style.Test_Glia_Theme_WithLegacyChatStyle).applyGliaThemeOverlays() }
+
+        verifyLegacyMechanismLogged(1, legacyDirectItems = false)
+        verifyLegacyMechanismLogged(0, legacyDirectItems = true)
+        verifyParentThemeLogged(0)
+        verifyNoWarnings()
+    }
+
+    @Test
+    fun `items set directly on the gliaChatStyle style are logged as metadata once`() {
+        repeat(2) { themed(R.style.Test_Glia_Theme_WithLegacyDirectItems).applyGliaThemeOverlays() }
+
+        verifyLegacyMechanismLogged(1, legacyDirectItems = true)
+        verifyLegacyMechanismLogged(0, legacyDirectItems = false)
+        verifyNoWarnings()
+    }
+
+    @Test
+    fun `nothing is logged without the legacy mechanism or a GliaTheme parent`() {
+        themed(R.style.Theme_Glia_Internal).applyGliaThemeOverlays(
+            legacyActivityStyle = R.style.Test_Glia_Legacy_ActivityStyleWithoutChatStyle,
+            customizationStyle = R.style.Test_Glia_Customization
+        )
+
+        verify(exactly = 0) { Logger.i(any(), any()) }
+        verify(exactly = 0) { Logger.i(any(), any(), any()) }
+        verifyNoWarnings()
+    }
+
+    @Test
+    fun `a GliaTheme with a parent theme is logged once`() {
+        repeat(2) {
+            themed(R.style.Theme_Glia_Internal).applyGliaThemeOverlays(
+                legacyActivityStyle = R.style.Test_Glia_Legacy_ActivityStyleWithoutChatStyle,
+                customizationStyle = R.style.Test_Glia_Customization_WithThemeParent
+            )
+        }
+
+        verifyParentThemeLogged(1)
+        verify(exactly = 0) { Logger.i(any(), any(), any()) }
+        verifyNoWarnings()
+    }
+
+    // endregion diagnostics
 }

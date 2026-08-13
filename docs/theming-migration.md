@@ -1,7 +1,7 @@
 # Theming migration guide
 
-> How to move an integration from the legacy `gliaChatStyle` chain to `GliaTheme`, and what the
-> major version removes.
+> How to move an integration from the legacy `gliaChatStyle` chain to the `GliaTheme` style
+> introduced in Widgets SDK 4.0.0.
 
 ## TL;DR
 
@@ -18,8 +18,9 @@ Replace the four-style legacy chain with one style:
 That is the whole contract. No activity theme to override, no `gliaChatStyle`, no
 `materialThemeOverlay`, and nothing to declare for the attributes you leave alone.
 
-**The legacy chain still works.** Nothing about it changed, so an integration that does not touch its
-resources keeps rendering exactly as before. It is *deprecated*, not removed: `gliaChatStyle`,
+**The legacy chain still works** for the values in its `materialThemeOverlay`. A few things around it
+changed in 4.0.0, so read [Breaking changes](#breaking-changes) before you upgrade. It is
+*deprecated*, not removed: `gliaChatStyle`,
 `Application.Glia.Activity.Style`, `Application.Glia.Chat`, `ThemeOverlay.Glia.Chat` and the four
 `Application.Glia.*.Activity` themes are all marked `@deprecated`, and the SDK logs a single warning
 naming this guide the first time it detects a `gliaChatStyle`. Migrating is worthwhile because the
@@ -35,6 +36,10 @@ is no longer a parallel code path that parses the same values into an object and
 replaces a library style wholesale when the app declares one of the same name, and because every
 default lives in `Theme.Glia.Internal` rather than in `GliaTheme`, a partial redefinition is safe:
 your style contributes exactly the items you write and nothing else.
+
+One screen gains customization along the way: the image preview (files an operator sends) never
+participated in the legacy mechanism, but it does resolve `GliaTheme` — setting `gliaIconAppBarBack`
+or the theme font now reaches it too. Its toolbar stays black, whatever the brand colour.
 
 ## Precedence
 
@@ -73,8 +78,8 @@ The old chain looked like this:
 </style>
 ```
 
-**Move the items from step 4 into `GliaTheme` verbatim and delete steps 1–3.** Attribute names are
-identical — there is no renaming, no reformatting and no reordering:
+**Move the items from step 4 into `GliaTheme` verbatim and delete steps 1–3.** Every `glia*` name is
+unchanged, so nothing needs renaming or reordering:
 
 ```xml
 <style name="GliaTheme">
@@ -83,14 +88,22 @@ identical — there is no renaming, no reformatting and no reordering:
 </style>
 ```
 
-Two things to check while you do it:
+One thing to check while you do it: **give `GliaTheme` no parent.** The SDK applies it over the theme
+of every Glia screen. A parent theme such as `Theme.MaterialComponents` would bring its window
+attributes along, and a translucent screen could turn opaque. `GliaTheme` is a single-segment name, so
+Android adds no implicit parent. Do not parent it to `ThemeOverlay.Glia.Chat` either, it is a blank
+placeholder. The SDK logs a warning when `GliaTheme` sets `android:windowBackground`.
 
-- **Drop `parent`.** `GliaTheme` is a single-segment name, so Android infers no implicit parent and
-  you need none. Do not parent it to `ThemeOverlay.Glia.Chat`; that style is a blank
-  backward-compatibility placeholder.
-- **Un-prefixed item names are gone.** If your overlay set `<item name="brandPrimaryColor">` rather
-  than `<item name="gliaBrandPrimaryColor">`, see [Removed](#removed-in-this-major-version) below —
-  those now fail to compile, and the fix is to add the `glia` prefix.
+If your step-2 style or your step-1 activity style sets items itself, move them too. See
+[Breaking changes](#breaking-changes).
+
+### Verifying the migration
+
+- Run the app and open any Glia screen. The one-time
+  `Deprecated gliaChatStyle theming detected` warning must no longer appear in Logcat — it only
+  fires while a `gliaChatStyle` is still declared somewhere.
+- Spot-check the surfaces your overlay customized (brand colour, icons, dialog button alignment).
+  Attribute names are 1:1, so anything that looked right before must look identical after.
 
 ### React Native, Flutter and other wrappers
 
@@ -98,53 +111,59 @@ Two things to check while you do it:
 XML file dropped into `android/app/src/main/res/values/`. Nothing needs to touch the host app's
 `AppTheme` or `LaunchTheme`, and no native code runs to apply it.
 
-## Removed in this major version
+## Breaking changes
 
-### Public configuration classes
+These need action from integrators who used the affected resources.
 
-Survey and widget styling used to be expressed as Java configuration objects built at runtime. They
-are replaced by the `glia*` attributes and remote JSON, and are deleted:
+1. **Glia screens no longer use `Application.Glia.Activity.Style` as their theme.** Before 4.0.0 the
+   chat, call and translucent screens inherited your override of it, so items like `colorPrimary`,
+   `materialAlertDialogTheme`, `fontFamily` or `android:statusBarColor` applied there. Now the SDK only
+   reads `gliaChatStyle` from it. Overrides of `Application.Glia.Chat.Activity`,
+   `Application.Glia.Call.Activity` and the other `Application.Glia.*.Activity` themes no longer apply
+   either. Move the `glia*` items, `fontFamily` and `whiteLabel` into `GliaTheme`. Other theme items
+   are not supported.
+2. **Items set on the `gliaChatStyle` style itself no longer apply.** Only its `materialThemeOverlay`
+   is read. Move `whiteLabel` and `gliaAlertDialogButtonUseVerticalAlignment` into `GliaTheme`
+   unchanged. For the font, set `fontFamily` (not `android:fontFamily`) in `GliaTheme`. The SDK logs a
+   warning when the `gliaChatStyle` style still sets one of these three.
+3. **Some attributes were removed.** An app that sets one of them fails to build until the item is
+   changed or deleted.
+   - `gliaIconCallVisualizer`, `gliaIconCallVisualizerTintColor`,
+     `gliaBotActionButtonSelectedBackgroundColor` and `gliaBotActionButtonSelectedTextColor`: delete
+     the item. The SDK never read them.
+   - The un-prefixed `GliaView` attributes, for example `brandPrimaryColor` or `iconAppBarBack`: use
+     the `glia`-prefixed name (`gliaBrandPrimaryColor`, `gliaIconAppBarBack`). The exceptions are
+     `chatSendMessageButtonTintColor`, which becomes `gliaSendMessageButtonTintColor`, and
+     `appBarTitle`, which has no replacement.
+   - `chatHeadStyle` and the `ChatHeadView` attributes: delete the items. The bubble reads the
+     `glia*` theme attributes.
 
-| Removed | Replacement |
-|---|---|
-| `view.configuration.survey.SurveyStyle` | `GliaTheme` attributes / `unifiedTheme.surveyTheme` |
-| `view.configuration.survey.BooleanQuestionConfiguration` | as above |
-| `view.configuration.survey.InputQuestionConfiguration` | as above |
-| `view.configuration.survey.ScaleQuestionConfiguration` | as above |
-| `view.configuration.survey.SingleQuestionConfiguration` | as above |
-| `view.configuration.OptionButtonConfiguration` | as above |
-| `view.configuration.ButtonConfiguration` | the button styles resolved from the theme |
-| `view.configuration.TextConfiguration` | the text appearances resolved from the theme |
-| `view.configuration.LayerConfiguration` | `gliaBaseLightColor` (the survey card fill) |
-| `view.configuration.ChatHeadConfiguration` | `gliaBrandPrimaryColor`, `gliaIconPlaceholder`, `gliaBaseLightColor`, `gliaIconOnHold` |
-| `view.OutlinedOptionView` (`@hide`) | — no inflation site existed |
+## Visible changes
 
-### Behaviour change: survey widgets follow your brand colour
+These need no action, but screens can look different after the upgrade.
 
-Survey question widgets — the single-choice radio tint, and the boolean and scale selected states —
-used to render Glia blue regardless of the theme, because their defaults read colour resources
-directly. They now resolve `?attr/gliaBrandPrimaryColor`, so **an integration with a custom brand
-colour will see its survey change colour**. Titles, borders and error states likewise follow
-`gliaBaseDarkColor`, `gliaBaseNormalColor` and `gliaSystemNegativeColor`.
+- **The secure messaging welcome and confirmation screens follow `gliaChatBackgroundColor`.** They
+  used to stay white.
+- **The response card follows remote JSON colours as a whole.** With global JSON colours, the default
+  card is now light, with neutral options and dark text. Before, only the option text changed.
+- **Call bar buttons with a partial JSON theme keep their enabled colour.** A theme for only some
+  button states used to give the other states the disabled colour.
+- **The file upload progress bar, badge and title follow the brand and normal colours.** They used to
+  stay on the SDK defaults.
+- **The overlay bubble reads the top-level `bubble` remote JSON key.** It used to read
+  `chatScreen.bubble`.
+- **The image preview resolves `GliaTheme`**, as described in
+  [What changed and why](#what-changed-and-why).
 
-Remote JSON (`unifiedTheme.surveyTheme`) already styled surveys correctly and is unaffected.
+## Surveys now follow your theme
 
-### Un-prefixed attribute names
-
-The `GliaView` styleable and the ~45 un-prefixed `<attr>` declarations inside it
-(`brandPrimaryColor`, `baseLightColor`, `iconAppBarBack`, …) are removed. They were never documented
-and only ever worked as a side effect of that styleable being public: values set that way reached the
-SDK's code-side theme object while every layout, which resolves `?attr/glia*`, ignored them.
-
-Removing them is a **compile** break, never a silent one — AAPT reports
-`resource attr/brandPrimaryColor not found`. The fix is to prefix the name: `brandPrimaryColor` →
-`gliaBrandPrimaryColor`, `iconAppBarBack` → `gliaIconAppBarBack`, and so on for every item.
-
-### Attributes with no effect
-
-`gliaBotActionButtonSelectedBackgroundColor` and `gliaBotActionButtonSelectedTextColor` are removed.
-Response-card option buttons have no selected state — a card is answered once and never re-rendered —
-so these never rendered anything.
+Survey question widgets — the single-choice radio tint, the boolean and scale selected states,
+titles, borders and error states — now resolve the theme (`gliaBrandPrimaryColor`,
+`gliaBaseDarkColor`, `gliaBaseNormalColor`, `gliaSystemNegativeColor`). Previously they kept the
+SDK's default blue regardless of any customization, so **an integration with a custom brand colour
+will see its surveys pick it up** starting with 4.0.0. No action is needed; if the new rendering is
+unwanted, remote JSON (`unifiedTheme.surveyTheme`) styles surveys explicitly and is unaffected by
+this change.
 
 ## Reference
 
@@ -152,4 +171,4 @@ so these never rendered anything.
 - Defaults and composition order: `widgetssdk/src/main/res/values/themes.xml` (`Theme.Glia.Internal`)
 - The composition itself: `widgetssdk/src/main/java/com/glia/widgets/helper/GliaThemeOverlays.kt`
 - Worked example, both mechanisms side by side: `app/src/main/res/values/themes.xml`
-- Remote JSON configuration: [view/unifiedui/CLAUDE.md](../widgetssdk/src/main/java/com/glia/widgets/view/unifiedui/CLAUDE.md)
+- Remote JSON (Unified) customization: [Glia docs — Android Customization](https://docs.glia.com/developer-portal/android-customization)

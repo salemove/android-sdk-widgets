@@ -70,6 +70,7 @@ data flow through the Core SDK. The Glia libraries it embeds:
 - Never bypass the `GliaCore` interface — all networking, auth, and data storage must flow through `GliaCoreImpl`, never through direct Glia SDK calls from feature code.
 - Never use `!!` — use `?.`, `?:`, `requireNotNull("message")`, or early returns.
 - Never block the main thread — use RxJava 3 schedulers (`io.reactivex.rxjava3.*`); always provide an error handler in `.subscribe()`.
+- RxJava is the reactive library. The one exception is the chat bubble: `ChatBubbleController` publishes a `StateFlow` and its hosts collect it with coroutines. Its inputs stay RxJava. Do not add coroutines to other features without agreeing on it first.
 - Never hardcode colors, dimensions, or strings — use the theme system and string resources (prefix `glia_`, wrap in `LocaleString`). Theming is two layered mechanisms: `?attr/glia*` in layouts (composed by `helper/GliaThemeOverlays.kt`) with the JSON Unified theme applied last. **Adding a View or widget: read "Theming a new View or widget" in [unifiedui/CLAUDE.md](widgetssdk/src/main/java/com/glia/widgets/view/unifiedui/CLAUDE.md) first** — put the value in the layout unless one of the four listed reasons forces a code-side read.
 - Never introduce a new singleton class — add dependencies to the `Dependencies` object.
 - Never use Jetpack Compose — traditional View system only.

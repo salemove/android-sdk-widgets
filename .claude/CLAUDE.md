@@ -43,6 +43,7 @@ app/                    # Demo app
 - `io.reactivex.rxjava3.*` namespace
 - Always dispose subscriptions in lifecycle methods
 - Always provide error handlers in `.subscribe()`
+- One exception: `ChatBubbleController` publishes a `StateFlow` for the bubble hosts. Keep coroutines inside the bubble
 
 ## Interaction Vocabulary
 

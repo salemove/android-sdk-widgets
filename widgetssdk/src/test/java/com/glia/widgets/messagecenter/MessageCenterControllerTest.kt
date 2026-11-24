@@ -25,9 +25,11 @@ import com.glia.widgets.internal.secureconversations.domain.ShowMessageLimitErro
 import io.reactivex.rxjava3.android.plugins.RxAndroidPlugins
 import io.reactivex.rxjava3.core.Flowable
 import io.reactivex.rxjava3.core.Observable
+import io.reactivex.rxjava3.processors.BehaviorProcessor
 import io.reactivex.rxjava3.schedulers.Schedulers
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -267,6 +269,80 @@ internal class MessageCenterControllerTest {
         messageCenterController.onSendMessageClicked()
 
         verify(dialogController).showUnexpectedErrorDialog()
+    }
+
+    private fun initializeWithFileUploadUnavailable(): BehaviorProcessor<Boolean> {
+        val fileUploadAvailability = BehaviorProcessor.createDefault(false)
+        whenever(isAuthenticatedUseCase()) doReturn true
+        whenever(addFileAttachmentsObserverUseCase.invoke()) doReturn Observable.empty()
+        whenever(showMessageLimitErrorUseCase.invoke()) doReturn Observable.empty()
+        whenever(sendMessageButtonStateUseCase.invoke()) doReturn Observable.empty()
+        whenever(isSecureConversationFileUploadAvailableUseCase.invoke()) doReturn fileUploadAvailability
+        messageCenterController.setView(viewContract)
+        messageCenterController.initialize()
+        return fileUploadAvailability
+    }
+
+    private fun startSendWhileFileUploadUnavailable(): BehaviorProcessor<Boolean> {
+        whenever(requestNotificationPermissionIfPushNotificationsSetUpUseCase.invoke(any())) doAnswer {
+            it.getArgument<() -> Unit>(0).invoke()
+        }
+        val fileUploadAvailability = initializeWithFileUploadUnavailable()
+
+        messageCenterController.onSendMessageClicked()
+        return fileUploadAvailability
+    }
+
+    private fun lastState(): MessageCenterState {
+        val stateCaptor = argumentCaptor<MessageCenterState>()
+        verify(viewContract, atLeastOnce()).onStateUpdated(stateCaptor.capture())
+        return stateCaptor.lastValue
+    }
+
+    @Test
+    fun onSendMessageClicked_HoldsBackFileUploadAvailability_WhileSending() {
+        val fileUploadAvailability = startSendWhileFileUploadUnavailable()
+
+        fileUploadAvailability.onNext(true)
+
+        assertFalse(fileUploadAvailability.hasSubscribers())
+        assertFalse(lastState().isFileUploadAvailable)
+    }
+
+    @Test
+    fun onDestroy_DisposesFileUploadAvailabilitySubscription() {
+        val fileUploadAvailability = initializeWithFileUploadUnavailable()
+        assertTrue(fileUploadAvailability.hasSubscribers())
+
+        messageCenterController.onDestroy()
+
+        assertFalse(fileUploadAvailability.hasSubscribers())
+    }
+
+    private fun assertFollowsFileUploadAvailabilityAfterSendFails(cause: GliaException.Cause) {
+        val fileUploadAvailability = startSendWhileFileUploadUnavailable()
+        fileUploadAvailability.onNext(true)
+
+        assertFalse(fileUploadAvailability.hasSubscribers())
+
+        val onFailure = argumentCaptor<(GliaException) -> Unit>()
+        verify(sendSecureMessageUseCase).invoke(any(), onFailure.capture())
+        onFailure.firstValue(GliaException("Message", cause))
+        assertTrue(fileUploadAvailability.hasSubscribers())
+        assertTrue(lastState().isFileUploadAvailable)
+
+        fileUploadAvailability.onNext(false)
+        assertFalse(lastState().isFileUploadAvailable)
+    }
+
+    @Test
+    fun onSendMessageClicked_FollowsFileUploadAvailability_WhenSendFailsWithInternalError() {
+        assertFollowsFileUploadAvailabilityAfterSendFails(GliaException.Cause.INTERNAL_ERROR)
+    }
+
+    @Test
+    fun onSendMessageClicked_FollowsFileUploadAvailability_WhenSendFailsWithAuthError() {
+        assertFollowsFileUploadAvailabilityAfterSendFails(GliaException.Cause.AUTHENTICATION_ERROR)
     }
 
     @Test

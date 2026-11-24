@@ -31,6 +31,7 @@ import com.glia.widgets.internal.secureconversations.domain.SendSecureMessageUse
 import com.glia.widgets.internal.secureconversations.domain.ShowMessageLimitErrorUseCase
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.disposables.CompositeDisposable
+import io.reactivex.rxjava3.disposables.Disposable
 
 internal class MessageCenterController(
     private val sendSecureMessageUseCase: SendSecureMessageUseCase,
@@ -60,6 +61,9 @@ internal class MessageCenterController(
 
     @Volatile
     private var state = MessageCenterState()
+
+    /** Kept apart from [disposables] so a send can pause it. */
+    private var fileUploadAvailabilityDisposable: Disposable? = null
 
     override fun setView(view: MessageCenterContract.View) {
         this.view = view
@@ -95,13 +99,16 @@ internal class MessageCenterController(
                 setState(state.copy(sendMessageButtonState = it))
             }
         )
-        disposables.add(
-            isSecureConversationFileUploadAvailableUseCase().subscribe {
-                setState(state.copy(isFileUploadAvailable = it))
-            }
-        )
+        observeFileUploadAvailability()
 
         updateAllowFileSendState()
+    }
+
+    private fun observeFileUploadAvailability() {
+        fileUploadAvailabilityDisposable?.dispose()
+        fileUploadAvailabilityDisposable = isSecureConversationFileUploadAvailableUseCase().subscribe {
+            setState(state.copy(isFileUploadAvailable = it))
+        }
     }
 
     private fun updateAllowFileSendState() {
@@ -133,6 +140,8 @@ internal class MessageCenterController(
     }
 
     override fun onSendMessageClicked() {
+        // A send can start the secure conversation, making upload available just before the confirmation screen.
+        fileUploadAvailabilityDisposable?.dispose()
         setState(
             state.copy(
                 messageEditTextEnabled = false,
@@ -145,6 +154,7 @@ internal class MessageCenterController(
             sendSecureMessageUseCase({
                 view?.showConfirmationScreen()
             }) {
+                observeFileUploadAvailability()
                 when (it.cause) {
                     GliaException.Cause.AUTHENTICATION_ERROR -> {
                         dialogController.showMessageCenterUnavailableDialog()
@@ -245,6 +255,7 @@ internal class MessageCenterController(
     override fun onDestroy() {
         view = null
         disposables.dispose()
+        fileUploadAvailabilityDisposable?.dispose()
     }
 
     @Synchronized

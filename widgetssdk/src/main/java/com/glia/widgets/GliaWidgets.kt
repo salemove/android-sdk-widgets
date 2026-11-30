@@ -189,18 +189,20 @@ object GliaWidgets {
     /**
      * Retrieves an instance of [EngagementLauncher].
      *
-     * @param queueIds A list of queue IDs to be used for the engagement launcher.
-     * When empty or invalid, the default queues will be used.
+     * @param queueId The ID of the queue to use for the engagement launcher.
+     * When null, invalid or not one of the site's queues, the site's default queue is used.
+     * With several default queues, the one with the lowest ID is used.
      * @return An instance of [EngagementLauncher].
      * @throws GliaWidgetsException with the [GliaWidgetsException.Cause.INVALID_INPUT] if the SDK is not initialized.
      */
     @Synchronized
     @JvmStatic
-    fun getEngagementLauncher(queueIds: List<String>): EngagementLauncher {
+    @JvmOverloads
+    fun getEngagementLauncher(queueId: String? = null): EngagementLauncher {
         GliaLogger.logMethodUse(GliaWidgets::class, "getEngagementLauncher")
         Logger.i(TAG, "Returning an Engagement Launcher")
         try {
-            setupQueueIds(queueIds)
+            setupQueueId(queueId)
             return engagementLauncher
         } catch (gliaException: GliaException) {
             throw gliaException.toWidgetsType()
@@ -212,19 +214,21 @@ object GliaWidgets {
      *
      * Before the SDK is initialized, the widget shows that the SDK is not initialized instead of the engagement options.
      *
-     * @param queueIds A list of queue IDs to be used for the entry widget.
-     * When empty or invalid, the default queues will be used.
+     * @param queueId The ID of the queue to use for the entry widget.
+     * When null, invalid or not one of the site's queues, the site's default queue is used.
+     * With several default queues, the one with the lowest ID is used.
      * @return An instance of [EntryWidget].
      */
     @Synchronized
     @JvmStatic
-    fun getEntryWidget(queueIds: List<String>): EntryWidget {
+    @JvmOverloads
+    fun getEntryWidget(queueId: String? = null): EntryWidget {
         GliaLogger.logMethodUse(GliaWidgets::class, "getEntryWidget")
         if (!gliaCore().isInitialized) {
             Logger.e(TAG, "Attempt to get EntryWidget before SDK initialization")
         }
 
-        configurationManager.setQueueIds(queueIds)
+        configurationManager.setQueueId(queueId)
         return entryWidget
     }
 
@@ -435,10 +439,10 @@ object GliaWidgets {
         lifecycleEvents.unsubscribe(listener)
     }
 
-    private fun setupQueueIds(queueIds: List<String>) {
+    private fun setupQueueId(queueId: String?) {
         gliaCore().ensureInitialized()
 
-        configurationManager.setQueueIds(queueIds)
+        configurationManager.setQueueId(queueId)
     }
 
     // More info about global Rx error handler:

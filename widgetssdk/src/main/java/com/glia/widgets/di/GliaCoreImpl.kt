@@ -175,7 +175,7 @@ internal class GliaCoreImpl : GliaCore {
     }
 
     override fun queueForEngagement(
-        queueIds: List<String>,
+        queueId: String,
         mediaType: MediaType,
         visitorContextAssetId: String?,
         engagementOptions: EngagementOptions?,
@@ -183,7 +183,7 @@ internal class GliaCoreImpl : GliaCore {
         callback: Consumer<GliaException?>
     ) {
         Glia.queueForEngagement(
-            queueIds.toTypedArray(),
+            queueId,
             mediaType.toCoreType(),
             visitorContextAssetId,
             engagementOptions,
@@ -218,8 +218,8 @@ internal class GliaCoreImpl : GliaCore {
 
     override fun getAuthentication(behavior: Authentication.Behavior): Authentication = Glia.getAuthentication(behavior)
 
-    override fun subscribeToQueueStateUpdates(queueIds: List<String>, onError: Consumer<GliaException>, callback: Consumer<Queue>) {
-        Glia.subscribeToQueueStateUpdates(queueIds.toTypedArray(), onError, callback)
+    override fun subscribeToQueueStateUpdates(queueId: String, onError: Consumer<GliaException>, callback: Consumer<Queue>) {
+        Glia.subscribeToQueueStateUpdates(queueId, onError, callback)
     }
 
     override fun unsubscribeFromQueueUpdates(onError: Consumer<GliaException>?, callback: Consumer<Queue>) {

@@ -95,7 +95,7 @@ class PushClickHandlerControllerTest {
             Logger.i(any(), "Secure message push with unauthenticated visitor is processed with no actions.")
         }
 
-        verify(exactly = 0) { configurationManager.setQueueIds(any()) }
+        verify(exactly = 0) { configurationManager.setQueueId(any()) }
         verify(exactly = 0) { uiComponentsDispatcher.launchChatScreen(any()) }
     }
 
@@ -115,7 +115,7 @@ class PushClickHandlerControllerTest {
         verify {
             Logger.i(any(), "Secure message push with unmatching `visitor_id` processed with no actions.")
         }
-        verify(exactly = 0) { configurationManager.setQueueIds(any()) }
+        verify(exactly = 0) { configurationManager.setQueueId(any()) }
         verify(exactly = 0) { uiComponentsDispatcher.launchChatScreen(any()) }
     }
 
@@ -132,7 +132,7 @@ class PushClickHandlerControllerTest {
 
         verify { gliaCore.getCurrentVisitor(any()) }
 
-        verify { configurationManager.setQueueIds(listOf(queueId)) }
+        verify { configurationManager.setQueueId(queueId) }
         verify { uiComponentsDispatcher.launchChatScreen(Intention.SC_CHAT) }
         verify {
             Logger.i(any(), "Secure message push with matching `visitor_id` and authenticated visitor is processed to open chat transcript.")
@@ -152,7 +152,7 @@ class PushClickHandlerControllerTest {
 
         verify { gliaCore.getCurrentVisitor(any()) }
 
-        verify { configurationManager.setQueueIds(listOf(queueId)) }
+        verify { configurationManager.setQueueId(queueId) }
         verify { uiComponentsDispatcher.launchChatScreen(Intention.RETURN_TO_CHAT) }
         verify {
             Logger.i(any(), "Secure message push with matching `visitor_id` and authenticated visitor is processed to open chat transcript.")
@@ -167,7 +167,7 @@ class PushClickHandlerControllerTest {
         pushClickHandlerController.onAuthenticationAttempt()
 
         verify(exactly = 0) { gliaCore.getCurrentVisitor(any()) }
-        verify(exactly = 0) { configurationManager.setQueueIds(any()) }
+        verify(exactly = 0) { configurationManager.setQueueId(any()) }
         verify(exactly = 0) { uiComponentsDispatcher.launchChatScreen(any()) }
     }
 
@@ -196,7 +196,7 @@ class PushClickHandlerControllerTest {
         pushClickHandlerController.onAuthenticationAttempt()
         verify(exactly = 1) { gliaCore.getCurrentVisitor(any()) }
 
-        verify(exactly = 0) { configurationManager.setQueueIds(any()) }
+        verify(exactly = 0) { configurationManager.setQueueId(any()) }
         verify(exactly = 0) { uiComponentsDispatcher.launchChatScreen(any()) }
     }
 
@@ -226,7 +226,7 @@ class PushClickHandlerControllerTest {
         pushClickHandlerController.onAuthenticationAttempt()
         verify(exactly = 1) { gliaCore.getCurrentVisitor(any()) }
 
-        verify(exactly = 0) { configurationManager.setQueueIds(any()) }
+        verify(exactly = 0) { configurationManager.setQueueId(any()) }
         verify(exactly = 0) { uiComponentsDispatcher.launchChatScreen(any()) }
     }
 
@@ -242,7 +242,7 @@ class PushClickHandlerControllerTest {
 
         verify { gliaCore.getCurrentVisitor(any()) }
 
-        verify { configurationManager.setQueueIds(any()) }
+        verify { configurationManager.setQueueId(any()) }
         verify { uiComponentsDispatcher.launchChatScreen(Intention.SC_CHAT) }
         verify {
             Logger.i(
@@ -257,12 +257,12 @@ class PushClickHandlerControllerTest {
         pushClickHandlerController.onAuthenticationAttempt()
         verify(exactly = 1) { gliaCore.getCurrentVisitor(any()) }
 
-        verify(exactly = 1) { configurationManager.setQueueIds(listOf(queueId)) }
+        verify(exactly = 1) { configurationManager.setQueueId(queueId) }
         verify(exactly = 1) { uiComponentsDispatcher.launchChatScreen(any()) }
     }
 
     @Test
-    fun `onAuthenticationAttempt creates empty list when the queue id is null`() {
+    fun `onAuthenticationAttempt sets a null queue id when the push queue id is null`() {
         every { isAuthenticatedUseCase() } returns false
         every { isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement } returns false
         val visitorId = "visitorId"
@@ -273,7 +273,7 @@ class PushClickHandlerControllerTest {
 
         verify { gliaCore.getCurrentVisitor(any()) }
 
-        verify { configurationManager.setQueueIds(any()) }
+        verify { configurationManager.setQueueId(any()) }
         verify { uiComponentsDispatcher.launchChatScreen(any()) }
         verify {
             Logger.i(
@@ -288,7 +288,7 @@ class PushClickHandlerControllerTest {
         pushClickHandlerController.onAuthenticationAttempt()
         verify(exactly = 1) { gliaCore.getCurrentVisitor(any()) }
 
-        verify(exactly = 1) { configurationManager.setQueueIds(match { it.isEmpty() }) }
+        verify(exactly = 1) { configurationManager.setQueueId(null) }
         verify(exactly = 1) { uiComponentsDispatcher.launchChatScreen(any()) }
     }
 

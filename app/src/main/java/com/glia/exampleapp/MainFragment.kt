@@ -66,11 +66,11 @@ class MainFragment : Fragment() {
 
     private val engagementLauncher: EngagementLauncher by lazy {
         ensureInitialized()
-        GliaWidgets.getEngagementLauncher(getQueueIdsFromPrefs(sharedPreferences))
+        GliaWidgets.getEngagementLauncher(getQueueIdFromPrefs(sharedPreferences))
     }
 
     private val entryWidget: EntryWidget by lazy {
-        GliaWidgets.getEntryWidget(getQueueIdsFromPrefs(sharedPreferences))
+        GliaWidgets.getEntryWidget(getQueueIdFromPrefs(sharedPreferences))
     }
 
     private val pushNotificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
@@ -342,15 +342,11 @@ class MainFragment : Fragment() {
         GliaWidgets.subscribeToEvents(lifecycleEventListener)
     }
 
-    private fun getQueueIdsFromPrefs(sharedPreferences: SharedPreferences): List<String> {
-        val defaultQueues = sharedPreferences.getBoolean(resources.getString(R.string.pref_default_queues), false)
-        if (defaultQueues) {
-            return emptyList()
+    private fun getQueueIdFromPrefs(sharedPreferences: SharedPreferences): String? {
+        val defaultQueue = sharedPreferences.getBoolean(resources.getString(R.string.pref_default_queues), false)
+        if (defaultQueue) {
+            return null
         }
-        return listOf(getQueueIdFromPrefs(sharedPreferences))
-    }
-
-    private fun getQueueIdFromPrefs(sharedPreferences: SharedPreferences): String {
         return Utils.getStringFromPrefs(
             R.string.pref_queue_id,
             getString(R.string.glia_queue_id),

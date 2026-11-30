@@ -7,6 +7,8 @@ import com.glia.androidsdk.chat.SingleChoiceAttachment
 import com.glia.androidsdk.secureconversations.SecureConversations
 import com.glia.widgets.di.Dependencies
 import com.glia.widgets.di.GliaCore
+import com.glia.widgets.helper.Logger
+import com.glia.widgets.helper.TAG
 import com.glia.widgets.helper.asStateFlowable
 import com.glia.widgets.helper.rx.Schedulers
 import com.glia.widgets.internal.queue.QueueRepository
@@ -76,14 +78,17 @@ internal class SecureConversationsRepository @JvmOverloads constructor(
     }
 
     @SuppressLint("CheckResult")
-    private fun withQueues(onSuccess: (Array<String>) -> Unit, onFailure: (GliaException) -> Unit) {
-        queueRepository.relevantQueueIds.subscribe { queueIds ->
-            if (queueIds.isNotEmpty()) {
-                onSuccess(queueIds.toTypedArray())
+    private fun withQueue(onSuccess: (String) -> Unit, onFailure: (GliaException) -> Unit) {
+        queueRepository.relevantQueueId.subscribe({ queueId ->
+            if (queueId.isPresent) {
+                onSuccess(queueId.get())
             } else {
                 onFailure(GliaException("relevant queues are empty", GliaException.Cause.INVALID_INPUT))
             }
-        }
+        }, { error ->
+            Logger.e(TAG, "Failed to resolve the queue for a secure conversation message", error)
+            onFailure(GliaException("failed to resolve the relevant queue", GliaException.Cause.INTERNAL_ERROR))
+        })
     }
 
     private fun wrapFailure(onFailure: (GliaException) -> Unit): (GliaException) -> Unit = {
@@ -111,11 +116,11 @@ internal class SecureConversationsRepository @JvmOverloads constructor(
     ) {
         _messageSendingObservable.onNext(true)
 
-        withQueues({
+        withQueue({
             secureConversations.sendMessageWithAttachments(
                 content = content,
                 fileAttachments = fileAttachments,
-                queueIds = it,
+                queueId = it,
                 messageId = messageId,
                 onSuccess = wrapSuccess(onSuccess),
                 onFailure = wrapFailure(onFailure)
@@ -126,10 +131,10 @@ internal class SecureConversationsRepository @JvmOverloads constructor(
     fun sendMessage(content: String, messageId: String, onSuccess: () -> Unit, onFailure: (GliaException) -> Unit) {
         _messageSendingObservable.onNext(true)
 
-        withQueues({
+        withQueue({
             secureConversations.sendMessage(
                 content = content,
-                queueIds = it,
+                queueId = it,
                 messageId = messageId,
                 onSuccess = wrapSuccess(onSuccess),
                 onFailure = wrapFailure(onFailure)
@@ -145,10 +150,10 @@ internal class SecureConversationsRepository @JvmOverloads constructor(
     ) {
         _messageSendingObservable.onNext(true)
 
-        withQueues({
+        withQueue({
             secureConversations.sendSingleChoiceAttachment(
                 singleChoiceAttachment = singleChoiceAttachment,
-                queueIds = it,
+                queueId = it,
                 messageId = messageId,
                 onSuccess = wrapSuccess(onSuccess),
                 onFailure = wrapFailure(onFailure)
@@ -159,9 +164,9 @@ internal class SecureConversationsRepository @JvmOverloads constructor(
     fun sendFileAttachment(fileId: String, onSuccess: () -> Unit, onFailure: (GliaException) -> Unit) {
         _messageSendingObservable.onNext(true)
 
-        withQueues({
+        withQueue({
             secureConversations.sendFileAttachment(
-                queueIds = it,
+                queueId = it,
                 fileId = fileId,
                 onSuccess = wrapSuccess(onSuccess),
                 onFailure = wrapFailure(onFailure)

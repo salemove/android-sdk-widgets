@@ -17,6 +17,8 @@ import com.glia.widgets.di.GliaCoreImpl
 import com.glia.widgets.di.RepositoryFactory
 import com.glia.widgets.di.UseCaseFactory
 import com.glia.widgets.engagement.EngagementRepository
+import com.glia.widgets.engagement.domain.EngagementTypeUseCase
+import com.glia.widgets.engagement.domain.IsQueueingOrLiveEngagementUseCase
 import com.glia.widgets.entrywidget.EntryWidgetHideController
 import com.glia.widgets.entrywidget.EntryWidgetImpl
 import com.glia.widgets.internal.queue.QueueRepository
@@ -45,6 +47,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import java.util.Optional
 import java.util.function.Consumer
 import com.glia.androidsdk.queuing.Queue as CoreQueue
 import com.glia.androidsdk.visitor.VisitorInfo as CoreVisitorInfo
@@ -222,10 +225,70 @@ class GliaWidgetsTest {
         mockUninitializedCore()
         mockEntryWidgetDependencies()
 
-        val entryWidget = GliaWidgets.getEntryWidget(listOf("queueId"))
+        val entryWidget = GliaWidgets.getEntryWidget("queueId")
 
         Assert.assertTrue(entryWidget is EntryWidgetImpl)
-        configurationManager.queueIdsObservable.test().assertValue(listOf("queueId"))
+        configurationManager.queueIdObservable.test().assertValue(Optional.of("queueId"))
+    }
+
+    @Test
+    fun `getEntryWidget without a queue id sets no queue id`() {
+        val configurationManager = ConfigurationManagerImpl()
+        Dependencies.configurationManager = configurationManager
+        whenever(gliaCore.isInitialized) doReturn true
+        mockEntryWidgetDependencies()
+
+        GliaWidgets.getEntryWidget()
+
+        configurationManager.queueIdObservable.test().assertValue(Optional.empty())
+    }
+
+    @Test
+    fun `getEntryWidget with a null queue id sets no queue id`() {
+        val configurationManager = ConfigurationManagerImpl()
+        Dependencies.configurationManager = configurationManager
+        whenever(gliaCore.isInitialized) doReturn true
+        mockEntryWidgetDependencies()
+
+        GliaWidgets.getEntryWidget(null)
+
+        configurationManager.queueIdObservable.test().assertValue(Optional.empty())
+    }
+
+    @Test
+    fun `getEngagementLauncher sets the queue id`() {
+        val configurationManager = ConfigurationManagerImpl()
+        Dependencies.configurationManager = configurationManager
+        whenever(gliaCore.isInitialized) doReturn true
+        mockEngagementLauncherDependencies()
+
+        GliaWidgets.getEngagementLauncher("queueId")
+
+        configurationManager.queueIdObservable.test().assertValue(Optional.of("queueId"))
+    }
+
+    @Test
+    fun `getEngagementLauncher without a queue id sets no queue id`() {
+        val configurationManager = ConfigurationManagerImpl()
+        Dependencies.configurationManager = configurationManager
+        whenever(gliaCore.isInitialized) doReturn true
+        mockEngagementLauncherDependencies()
+
+        GliaWidgets.getEngagementLauncher()
+
+        configurationManager.queueIdObservable.test().assertValue(Optional.empty())
+    }
+
+    @Test
+    fun `getEngagementLauncher with a null queue id sets no queue id`() {
+        val configurationManager = ConfigurationManagerImpl()
+        Dependencies.configurationManager = configurationManager
+        whenever(gliaCore.isInitialized) doReturn true
+        mockEngagementLauncherDependencies()
+
+        GliaWidgets.getEngagementLauncher(null)
+
+        configurationManager.queueIdObservable.test().assertValue(Optional.empty())
     }
 
     @Test
@@ -233,7 +296,7 @@ class GliaWidgetsTest {
         mockUninitializedCore()
 
         val exception = Assert.assertThrows(GliaWidgetsException::class.java) {
-            GliaWidgets.getEngagementLauncher(listOf("queueId"))
+            GliaWidgets.getEngagementLauncher("queueId")
         }
 
         Assert.assertEquals(GliaWidgetsException.Cause.INVALID_INPUT, exception.gliaCause)
@@ -321,6 +384,15 @@ class GliaWidgetsTest {
         whenever(useCaseFactory.hasOngoingSecureConversationUseCase) doReturn mock<HasOngoingSecureConversationUseCase>()
         Dependencies.useCaseFactory = useCaseFactory
         whenever(controllerFactory.entryWidgetHideController) doReturn mock<EntryWidgetHideController>()
+        whenever(repositoryFactory.engagementRepository) doReturn mock<EngagementRepository>()
+    }
+
+    private fun mockEngagementLauncherDependencies() {
+        val useCaseFactory = mock<UseCaseFactory>()
+        whenever(useCaseFactory.hasOngoingSecureConversationUseCase) doReturn mock<HasOngoingSecureConversationUseCase>()
+        whenever(useCaseFactory.isQueueingOrEngagementUseCase) doReturn mock<IsQueueingOrLiveEngagementUseCase>()
+        whenever(useCaseFactory.engagementTypeUseCase) doReturn mock<EngagementTypeUseCase>()
+        Dependencies.useCaseFactory = useCaseFactory
         whenever(repositoryFactory.engagementRepository) doReturn mock<EngagementRepository>()
     }
 

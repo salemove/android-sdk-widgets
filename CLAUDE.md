@@ -7,7 +7,7 @@
 ```
 Integrator App
   -> GliaWidgets.init(GliaWidgetsConfig, OnComplete, OnError) -> Dependencies.onSdkInit()
-  -> GliaWidgets.getEngagementLauncher(queueIds)
+  -> GliaWidgets.getEngagementLauncher(queueId)
 EngagementLauncher -> ActivityLauncherImpl -> ChatActivity | CallActivity | MessageCenterActivity | ...
 Activities inflate Views (ChatView, CallView, ...) which self-wire Controllers via Dependencies.controllerFactory
 Controllers -> UseCases (operator fun invoke()) -> EngagementRepository (BehaviorProcessor<State>)

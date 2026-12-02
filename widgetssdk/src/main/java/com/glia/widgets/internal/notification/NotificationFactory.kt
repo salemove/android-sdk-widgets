@@ -8,6 +8,7 @@ import androidx.core.app.NotificationCompat
 import com.glia.androidsdk.comms.MediaDirection
 import com.glia.widgets.R
 import com.glia.widgets.di.Dependencies
+import com.glia.widgets.internal.notification.device.EndCallReceiver
 import com.glia.widgets.internal.notification.domain.CallNotification
 import com.glia.widgets.internal.notification.domain.CallNotification.Phase
 import com.glia.widgets.locale.LocaleProvider
@@ -28,6 +29,8 @@ internal object NotificationFactory {
     // Not cached, so a provider replaced after the first notification (as tests do) is still used.
     private val localeProvider: LocaleProvider get() = Dependencies.localeProvider
 
+    // After a swipe from Recents the call goes on with no screen open, and this notification is the only way back to it.
+    // So a tap opens the call screen, and one button ends the call or leaves the queue.
     fun createCallNotification(context: Context, call: CallNotification): Notification {
         val isVideo = call.video != MediaDirection.NONE
         val (title, message) = when (call.phase) {
@@ -39,7 +42,8 @@ internal object NotificationFactory {
             context = context,
             icon = if (isVideo) R.drawable.ic_baseline_videocam else R.drawable.ic_baseline_mic,
             title = localeProvider.getString(title),
-            message = localeProvider.getString(message)
+            message = localeProvider.getString(message),
+            endLabel = localeProvider.getString(if (call.phase == Phase.WAITING) R.string.general_cancel else R.string.general_end)
         )
     }
 
@@ -65,18 +69,29 @@ internal object NotificationFactory {
         context: Context,
         @DrawableRes icon: Int,
         title: String,
-        message: String
+        message: String,
+        endLabel: String
     ): Notification {
         return NotificationCompat.Builder(context, NOTIFICATION_CALL_CHANNEL_ID)
             .setSmallIcon(icon)
             .setContentTitle(title)
             .setContentText(message)
+            .setContentIntent(callScreenIntent(context))
+            .addAction(0, endLabel, EndCallReceiver.pendingIntent(context))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setOngoing(true)
             .setSilent(true) // No sound or vibration and no heads-up notification
             .build()
     }
+
+    // Opens the activity directly. Android 12+ blocks activity starts from a receiver or service after a notification tap.
+    private fun callScreenIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        context,
+        0,
+        Dependencies.intentHelper.callIntent(context, null, false),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
 
     fun createSecureMessagingNotification(context: Context, content: String, contentIntent: PendingIntent): Notification =
         createMessageNotification(context, NOTIFICATION_SECURE_MESSAGING_CHANNEL_ID, content, contentIntent)

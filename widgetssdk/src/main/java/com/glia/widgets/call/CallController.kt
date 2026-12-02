@@ -514,6 +514,10 @@ internal class CallController(
     private fun stop() {
         Logger.d(TAG, "Stop, engagement ended")
         endEngagementUseCase()
+        closeScreen()
+    }
+
+    private fun closeScreen() {
         mediaUpgradeDisposable.clear()
         connectionDisposable.clear()
         emitViewState(callState.stop())
@@ -553,6 +557,12 @@ internal class CallController(
             is State.Update -> handleEngagementStateUpdate(state.updateState)
             is State.QueueUnstaffed, is State.UnexpectedErrorHappened -> {
                 emitViewState(callState.changeVisibility(false))
+            }
+
+            // Not stop(): the queue is already left, so ending again would report a false engagement end.
+            is State.QueueingCanceled -> {
+                closeScreen()
+                view?.closeAfterQueueLeft()
             }
 
             else -> {

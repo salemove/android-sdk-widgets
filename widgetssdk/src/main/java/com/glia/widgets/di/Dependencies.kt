@@ -29,6 +29,7 @@ import com.glia.widgets.filepreview.data.source.local.DownloadsFolderDataSource
 import com.glia.widgets.helper.ApplicationLifecycleManager
 import com.glia.widgets.helper.DeviceMonitor
 import com.glia.widgets.helper.GliaActivityManagerImpl
+import com.glia.widgets.helper.IntentHelper
 import com.glia.widgets.helper.IntentHelperImpl
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.Logger.SITE_ID_KEY
@@ -113,8 +114,11 @@ internal object Dependencies {
         @VisibleForTesting set
 
     @JvmStatic
+    val intentHelper: IntentHelper by lazy { IntentHelperImpl() }
+
+    @JvmStatic
     val activityLauncher: ActivityLauncher by lazy {
-        ActivityLauncherImpl(IntentHelperImpl(), repositoryFactory.engagementRepository)
+        ActivityLauncherImpl(intentHelper, repositoryFactory.engagementRepository)
     }
 
     @JvmStatic

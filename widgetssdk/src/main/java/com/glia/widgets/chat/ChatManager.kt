@@ -270,7 +270,7 @@ internal class ChatManager(
             is Action.OnMediaUpgradeStarted -> mapMediaUpgrade(action.isVideo, state)
             Action.OnMediaUpgradeToVideo -> mapUpgradeMediaToVideo(state)
             Action.OnMediaUpgradeCanceled -> mapMediaUpgradeCanceled(state)
-            is Action.OnMediaUpgradeTimerUpdated -> mapMediaUpgradeTimerUpdated(action.formattedValue, state)
+            is Action.OnMediaUpgradeTimerUpdated -> mapMediaUpgradeTimerUpdated(action.formattedValue, action.isVideo, state)
             is Action.CustomCardClicked -> mapCustomCardClicked(action, state)
             Action.ChatRestored, Action.None -> state
             is Action.AttachmentPreviewAdded -> mapAttachmentPreviewAdded(action.attachment, action.outgoingMessage, state)
@@ -363,8 +363,10 @@ internal class ChatManager(
     }
 
     @VisibleForTesting
-    fun mapMediaUpgradeTimerUpdated(formattedValue: String, state: State): State = state.apply {
-        val oldItem = state.mediaUpgradeTimerItem ?: return@apply
+    fun mapMediaUpgradeTimerUpdated(formattedValue: String, isVideo: Boolean, state: State): State = state.apply {
+        // The chat drops actions sent before its history loads, so a timer update may arrive before the call item exists.
+        if (mediaUpgradeTimerItem == null) mapMediaUpgrade(isVideo, this)
+        val oldItem = mediaUpgradeTimerItem ?: return@apply
 
         if (oldItem.time == formattedValue) return@apply
 
@@ -570,7 +572,7 @@ internal class ChatManager(
         data class OperatorJoined(val operatorFormattedName: String, val operatorImageUrl: String?) : Action
         data class ResponseCardClicked(val responseCard: OperatorMessageItem.ResponseCard) : Action
         data class OnMediaUpgradeStarted(val isVideo: Boolean) : Action
-        data class OnMediaUpgradeTimerUpdated(val formattedValue: String) : Action
+        data class OnMediaUpgradeTimerUpdated(val formattedValue: String, val isVideo: Boolean) : Action
         data object OnMediaUpgradeToVideo : Action
         data object OnMediaUpgradeCanceled : Action
         data class CustomCardClicked(val customCard: CustomCardChatItem, val attachment: SingleChoiceAttachment) : Action

@@ -403,10 +403,28 @@ class ChatManagerTest {
         state.mediaUpgradeTimerItem = oldItem
         state.chatItems.add(oldItem)
 
-        subjectUnderTest.mapMediaUpgradeTimerUpdated("11", state).apply {
+        subjectUnderTest.mapMediaUpgradeTimerUpdated("11", false, state).apply {
             assertTrue(chatItems.isNotEmpty())
             assertEquals(mediaUpgradeTimerItem!!.time, "11")
             assertEquals((chatItems.last() as MediaUpgradeStartedTimerItem.Audio).time, "11")
+        }
+    }
+
+    @Test
+    fun `mapMediaUpgradeTimerUpdated adds the video call item when it is missing`() {
+        subjectUnderTest.mapMediaUpgradeTimerUpdated("00:30", true, state).apply {
+            val expected = MediaUpgradeStartedTimerItem.Video("00:30")
+            assertEquals(listOf(expected), chatItems.filterIsInstance<MediaUpgradeStartedTimerItem>())
+            assertEquals(expected, mediaUpgradeTimerItem)
+        }
+    }
+
+    @Test
+    fun `mapMediaUpgradeTimerUpdated adds the audio call item when it is missing`() {
+        subjectUnderTest.mapMediaUpgradeTimerUpdated("00:30", false, state).apply {
+            val expected = MediaUpgradeStartedTimerItem.Audio("00:30")
+            assertEquals(listOf(expected), chatItems.filterIsInstance<MediaUpgradeStartedTimerItem>())
+            assertEquals(expected, mediaUpgradeTimerItem)
         }
     }
 
@@ -508,7 +526,7 @@ class ChatManagerTest {
 
         val subjectUnderTestSpy = spy(subjectUnderTest)
         subjectUnderTestSpy.mapAction(action, state)
-        verify(subjectUnderTestSpy).mapMediaUpgradeTimerUpdated(any(), any())
+        verify(subjectUnderTestSpy).mapMediaUpgradeTimerUpdated(any(), any(), any())
     }
 
     @Test

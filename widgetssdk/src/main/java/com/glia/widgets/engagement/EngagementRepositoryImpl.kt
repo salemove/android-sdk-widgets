@@ -25,6 +25,7 @@ import com.glia.androidsdk.queuing.QueueTicket
 import com.glia.widgets.di.GliaCore
 import com.glia.widgets.helper.Data
 import com.glia.widgets.helper.Logger
+import com.glia.widgets.helper.hasMedia
 import com.glia.widgets.helper.isAudioOrVideo
 import com.glia.widgets.helper.isCallVisualizer
 import com.glia.widgets.helper.isQueueUnavailable
@@ -47,7 +48,8 @@ internal class EngagementRepositoryImpl(
     private val core: GliaCore,
     private val operatorRepository: GliaOperatorRepository,
     private val queueRepository: QueueRepository,
-    private val configurationManager: ConfigurationManager
+    private val configurationManager: ConfigurationManager,
+    private val elapsedRealtimeMs: () -> Long
 ) : EngagementRepository {
     private val engagementRequestCallback = Consumer<IncomingEngagementRequest>(::handleIncomingEngagementRequest)
     private val engagementOutcomeCallback = Consumer<Outcome>(::handleEngagementOutcome)
@@ -102,6 +104,9 @@ internal class EngagementRepositoryImpl(
     private val _operatorMediaState: BehaviorProcessor<Data<MediaState>> = BehaviorProcessor.createDefault(Data.Empty)
     override val operatorMediaState: Flowable<Data<MediaState>> = _operatorMediaState
     override val operatorCurrentMediaState: MediaState? get() = _operatorMediaState.value?.let { it as? Data.Value }?.result
+
+    private val _callConnectedAtMs: BehaviorProcessor<Data<Long>> = BehaviorProcessor.createDefault(Data.Empty)
+    override val callConnectedAtMs: Flowable<Data<Long>> = _callConnectedAtMs.distinctUntilChanged()
 
     private val _visitorCameraState: BehaviorProcessor<VisitorCamera> = BehaviorProcessor.create()
     override val visitorCameraState: Flowable<VisitorCamera>
@@ -181,6 +186,7 @@ internal class EngagementRepositoryImpl(
     private fun resetState(retainSecureMessagingState: Boolean = false) {
         _isSecureMessagingRequested = retainSecureMessagingState
         _operatorMediaState.onNext(Data.Empty)
+        _callConnectedAtMs.onNext(Data.Empty)
         _visitorMediaState.onNext(Data.Empty)
         _currentOperator.onNext(Data.Empty)
         _onHoldState.onNext(false)
@@ -600,6 +606,11 @@ internal class EngagementRepositoryImpl(
     }
 
     private fun handleOperatorMediaStateUpdate(operatorMediaState: OperatorMediaState) {
+        when {
+            !operatorMediaState.hasMedia -> _callConnectedAtMs.onNext(Data.Empty)
+            // An upgrade from audio to video is the same call, so it keeps the first connect time.
+            _callConnectedAtMs.value?.hasValue != true -> _callConnectedAtMs.onNext(Data.Value(elapsedRealtimeMs()))
+        }
         _operatorMediaState.onNext(Data.Value(operatorMediaState))
     }
 

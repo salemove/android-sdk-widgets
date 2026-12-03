@@ -64,7 +64,6 @@ public class ControllerFactory {
     private static ChatHeadContract.Controller serviceChatHeadController;
     private static ChatHeadLayoutContract.Controller applicationChatHeadController;
     private final RepositoryFactory repositoryFactory;
-    private final TimeCounter sharedTimer = new TimeCounter();
     private final MinimizeHandler minimizeHandler = new MinimizeHandler();
     private final DialogContract.Controller dialogController;
     private final MessagesNotSeenHandler messagesNotSeenHandler;
@@ -124,7 +123,6 @@ public class ControllerFactory {
         if (retainedChatController == null) {
             Logger.d(TAG, "new for chat activity");
             retainedChatController = new ChatController(
-                sharedTimer,
                 minimizeHandler,
                 dialogController,
                 messagesNotSeenHandler,
@@ -154,6 +152,7 @@ public class ControllerFactory {
                 managerFactory.getChatManager(),
                 useCaseFactory.getEngagementStateUseCase(),
                 useCaseFactory.getOperatorMediaUseCase(),
+                useCaseFactory.createCallDurationUseCase(),
                 useCaseFactory.getAcceptMediaUpgradeOfferUseCase(),
                 useCaseFactory.getIsQueueingOrEngagementUseCase(),
                 useCaseFactory.getQueueForEngagementUseCase(),
@@ -183,7 +182,6 @@ public class ControllerFactory {
         if (retainedCallController == null) {
             Logger.d(TAG, "new call controller");
             retainedCallController = new CallController(
-                sharedTimer,
                 new TimeCounter(),
                 new TimeCounter(),
                 minimizeHandler,
@@ -200,6 +198,7 @@ public class ControllerFactory {
                 useCaseFactory.createHandleCallPermissionsUseCase(),
                 useCaseFactory.getEngagementStateUseCase(),
                 useCaseFactory.getOperatorMediaUseCase(),
+                useCaseFactory.createCallDurationUseCase(),
                 useCaseFactory.getAcceptMediaUpgradeOfferUseCase(),
                 useCaseFactory.getVisitorMediaUseCase(),
                 useCaseFactory.getToggleVisitorAudioMediaStateUseCase(),

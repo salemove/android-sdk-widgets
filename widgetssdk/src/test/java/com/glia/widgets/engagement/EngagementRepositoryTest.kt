@@ -92,6 +92,7 @@ class EngagementRepositoryTest {
 
     private lateinit var repository: EngagementRepository
     private lateinit var configurationManager: ConfigurationManager
+    private var nowMs: Long = 0
 
     @Before
     fun setUp() {
@@ -117,7 +118,7 @@ class EngagementRepositoryTest {
             every { visitorContextAssetId } returns null
         }
 
-        repository = EngagementRepositoryImpl(core, operatorRepository, queueRepository, configurationManager)
+        repository = EngagementRepositoryImpl(core, operatorRepository, queueRepository, configurationManager) { nowMs }
         initializeAndVerify()
     }
 
@@ -255,7 +256,7 @@ class EngagementRepositoryTest {
         val visitorMediaStateTestObserver = repository.visitorMediaState.test()
         val onHoldTestObserver = repository.onHoldState.test()
         val visitorCameraTestObserver = repository.visitorCameraState.test()
-        val operatorMediaState = mockk<OperatorMediaState>()
+        val operatorMediaState = operatorMediaState(audio = mockk(), video = null)
         operatorMediaStateUpdateCallbackSlot.captured.accept(operatorMediaState)
         assertEquals(operatorMediaState, repository.operatorCurrentMediaState)
 
@@ -313,6 +314,16 @@ class EngagementRepositoryTest {
                 VisitorCamera.Camera(cameraDevice),
                 VisitorCamera.Camera(cameraDevice)
             )
+    }
+
+    private fun operatorMediaState(audio: Audio?, video: Video?): OperatorMediaState = mockk {
+        every { this@mockk.audio } returns audio
+        every { this@mockk.video } returns video
+    }
+
+    private fun acceptOperatorMedia(atMs: Long, audio: Audio?, video: Video?) {
+        nowMs = atMs
+        operatorMediaStateUpdateCallbackSlot.captured.accept(operatorMediaState(audio, video))
     }
 
     private fun mockVisitorMediaState(testBody: (VisitorMediaState, Audio, Video) -> Unit) {
@@ -1716,5 +1727,31 @@ class EngagementRepositoryTest {
         assertFalse(repository.isRetainAfterEnd)
         assertFalse(repository.isRetainAfterEnd)
         assertFalse(repository.isRetainAfterEnd)
+    }
+
+    @Test
+    fun `callConnectedAtMs keeps the first operator media with audio or video until the call ends`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+
+        acceptOperatorMedia(atMs = 500, audio = null, video = null)
+        acceptOperatorMedia(atMs = 1_000, audio = mockk(), video = null)
+        // An upgrade to video is the same call.
+        acceptOperatorMedia(atMs = 20_000, audio = mockk(), video = mockk())
+        acceptOperatorMedia(atMs = 30_000, audio = null, video = null)
+        acceptOperatorMedia(atMs = 35_000, audio = mockk(), video = null)
+
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(1_000L), Data.Empty, Data.Value(35_000L))
+    }
+
+    @Test
+    fun `callConnectedAtMs is cleared when the engagement ends`() {
+        mockEngagementAndStart()
+        acceptOperatorMedia(atMs = 1_000, audio = mockk(), video = null)
+        val connectedAt = repository.callConnectedAtMs.test()
+
+        engagementEndCallbackSlot.captured.run()
+
+        connectedAt.assertValuesOnly(Data.Value(1_000L), Data.Empty)
     }
 }

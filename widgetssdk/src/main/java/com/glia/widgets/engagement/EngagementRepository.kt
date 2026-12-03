@@ -24,6 +24,12 @@ internal interface EngagementRepository {
     val onHoldState: Flowable<Boolean>
     val operatorMediaState: Flowable<Data<MediaState>>
     val operatorCurrentMediaState: MediaState?
+
+    /**
+     * When the current call connected, in `SystemClock.elapsedRealtime` time, or [Data.Empty] when there is no call.
+     * It lives here, not in a screen, so a screen opened later, for example after a process restore, shows the real call time.
+     */
+    val callConnectedAtMs: Flowable<Data<Long>>
     val visitorCameraState: Flowable<VisitorCamera>
 
     val currentOperatorValue: Operator?

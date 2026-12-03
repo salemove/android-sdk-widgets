@@ -45,6 +45,11 @@ jobs:
           fetch-depth: 0     # the changelog walks back to the previous tag
           fetch-tags: true
 
+      # Second line of defense behind ci.yml's snapshot-guard: never publish a
+      # build that depends on an unreleased Core SDK / Telemetry version.
+      - name: Check no -SNAPSHOT versions
+        run: scripts/ci/check-no-snapshot-versions.sh
+
       - name: Check version matches version.properties
         env:
           VERSION: ${{ inputs.version }}

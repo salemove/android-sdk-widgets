@@ -29,6 +29,7 @@ import com.glia.widgets.filepreview.data.source.local.DownloadsFolderDataSource
 import com.glia.widgets.helper.ApplicationLifecycleManager
 import com.glia.widgets.helper.DeviceMonitor
 import com.glia.widgets.helper.GliaActivityManagerImpl
+import com.glia.widgets.helper.IntentHelper
 import com.glia.widgets.helper.IntentHelperImpl
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.Logger.SITE_ID_KEY
@@ -46,6 +47,7 @@ import com.glia.widgets.internal.authentication.toCoreType
 import com.glia.widgets.internal.callvisualizer.CallVisualizerManager
 import com.glia.widgets.internal.chathead.ChatHeadManager
 import com.glia.widgets.internal.dialog.PermissionDialogManager
+import com.glia.widgets.internal.notification.OngoingCallNotificationManager
 import com.glia.widgets.internal.notification.device.INotificationManager
 import com.glia.widgets.internal.notification.device.NotificationManager
 import com.glia.widgets.internal.permissions.PermissionManager
@@ -87,6 +89,9 @@ internal object Dependencies {
     lateinit var callVisualizerManager: CallVisualizerManager
         private set
 
+    lateinit var ongoingCallNotificationManager: OngoingCallNotificationManager
+        @VisibleForTesting set
+
     @JvmStatic
     lateinit var useCaseFactory: UseCaseFactory
         @VisibleForTesting set
@@ -109,8 +114,11 @@ internal object Dependencies {
         @VisibleForTesting set
 
     @JvmStatic
+    val intentHelper: IntentHelper by lazy { IntentHelperImpl() }
+
+    @JvmStatic
     val activityLauncher: ActivityLauncher by lazy {
-        ActivityLauncherImpl(IntentHelperImpl(), repositoryFactory.engagementRepository)
+        ActivityLauncherImpl(intentHelper, repositoryFactory.engagementRepository)
     }
 
     @JvmStatic
@@ -198,7 +206,6 @@ internal object Dependencies {
             repositoryFactory,
             permissionManager,
             PermissionDialogManager(application),
-            notificationManager,
             configurationManager,
             ChatHeadManager(application),
             audioControlManager,
@@ -209,6 +216,16 @@ internal object Dependencies {
             application
         )
         initAudioControlManager(audioControlManager, useCaseFactory.createOnAudioStartedUseCase())
+        ongoingCallNotificationManager = OngoingCallNotificationManager(
+            useCaseFactory.engagementStateUseCase,
+            useCaseFactory.visitorMediaUseCase,
+            useCaseFactory.operatorMediaUseCase,
+            useCaseFactory.acceptMediaUpgradeOfferUseCase,
+            useCaseFactory.createCallNotificationUseCase(),
+            permissionManager,
+            notificationManager
+        )
+        application.registerActivityLifecycleCallbacks(ongoingCallNotificationManager)
 
         managerFactory = ManagerFactory(useCaseFactory)
         clearSharedAttachmentsCache()

@@ -3,6 +3,7 @@ package com.glia.widgets.call
 import com.glia.widgets.call.domain.HandleCallPermissionsUseCase
 import com.glia.widgets.chat.domain.DecideOnQueueingUseCase
 import com.glia.widgets.chat.domain.UpdateFromCallScreenUseCase
+import com.glia.widgets.engagement.State
 import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCase
 import com.glia.widgets.engagement.domain.EndEngagementUseCase
 import com.glia.widgets.engagement.domain.EngagementStateUseCase
@@ -25,7 +26,6 @@ import com.glia.widgets.internal.dialog.domain.ConfirmationDialogLinksUseCase
 import com.glia.widgets.internal.dialog.domain.IsShowOverlayPermissionRequestDialogUseCase
 import com.glia.widgets.internal.engagement.domain.ConfirmationDialogUseCase
 import com.glia.widgets.internal.engagement.domain.ShouldShowMediaEngagementViewUseCase
-import com.glia.widgets.internal.notification.domain.CallNotificationUseCase
 import com.glia.widgets.view.MessagesNotSeenHandler
 import com.glia.widgets.view.MinimizeHandler
 import com.glia.widgets.webbrowser.domain.GetUrlFromLinkUseCase
@@ -45,6 +45,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 
 class CallControllerTest {
     private lateinit var callTimer: TimeCounter
@@ -53,7 +54,6 @@ class CallControllerTest {
     private lateinit var minimizeHandler: MinimizeHandler
     private lateinit var dialogController: DialogContract.Controller
     private lateinit var messagesNotSeenHandler: MessagesNotSeenHandler
-    private lateinit var callNotificationUseCase: CallNotificationUseCase
     private lateinit var endEngagementUseCase: EndEngagementUseCase
     private lateinit var shouldShowMediaEngagementViewUseCase: ShouldShowMediaEngagementViewUseCase
     private lateinit var isShowOverlayPermissionRequestDialogUseCase: IsShowOverlayPermissionRequestDialogUseCase
@@ -78,6 +78,7 @@ class CallControllerTest {
     private lateinit var deviceMonitor: DeviceMonitor
     private lateinit var isMediaQualityPoorUseCase: IsMediaQualityPoorUseCase
     private val isMediaQualityPoor: PublishProcessor<Boolean> = PublishProcessor.create()
+    private val engagementState: PublishProcessor<State> = PublishProcessor.create()
 
     private lateinit var callView: CallContract.View
 
@@ -93,7 +94,6 @@ class CallControllerTest {
         minimizeHandler = mock()
         dialogController = mock()
         messagesNotSeenHandler = mock()
-        callNotificationUseCase = mock()
         endEngagementUseCase = mock()
         shouldShowMediaEngagementViewUseCase = mock()
         isShowOverlayPermissionRequestDialogUseCase = mock()
@@ -104,7 +104,7 @@ class CallControllerTest {
         confirmationDialogLinksUseCase = mock()
         handleCallPermissionsUseCase = mock()
         engagementStateUseCase = mock {
-            on { invoke() } doReturn Flowable.empty()
+            on { invoke() } doReturn engagementState
         }
         operatorMediaUseCase = mock {
             on { invoke() } doReturn Flowable.empty()
@@ -142,7 +142,6 @@ class CallControllerTest {
             minimizeHandler = minimizeHandler,
             dialogController = dialogController,
             messagesNotSeenHandler = messagesNotSeenHandler,
-            callNotificationUseCase = callNotificationUseCase,
             endEngagementUseCase = endEngagementUseCase,
             shouldShowMediaEngagementViewUseCase = shouldShowMediaEngagementViewUseCase,
             isShowOverlayPermissionRequestDialogUseCase = isShowOverlayPermissionRequestDialogUseCase,
@@ -238,5 +237,28 @@ class CallControllerTest {
         val states = argumentCaptor<CallState>()
         verify(callView, times(3)).emitState(states.capture())
         assertEquals(listOf(false, true, false), states.allValues.map { it.isMediaQualityPoor })
+    }
+
+    @Test
+    fun `a queue cancel from outside the screen closes it without ending the engagement again`() {
+        callController.setView(callView)
+
+        engagementState.onNext(State.QueueingCanceled)
+
+        verify(callView).closeAfterQueueLeft()
+        verify(endEngagementUseCase, never()).invoke()
+    }
+
+    @Test
+    fun `the exit queue dialog leaves the queue once`() {
+        // The repository reports the cancel while the use case is still running.
+        whenever(endEngagementUseCase.invoke()).then { engagementState.onNext(State.QueueingCanceled) }
+        callController.setView(callView)
+
+        callController.endEngagementDialogYesClicked()
+
+        verify(endEngagementUseCase, times(1)).invoke()
+        verify(callView, times(1)).closeAfterQueueLeft()
+        verify(dialogController).dismissDialogs()
     }
 }

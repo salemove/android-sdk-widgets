@@ -102,6 +102,10 @@
             android:foregroundServiceType="microphone|camera"
             android:stopWithTask="false" />
 
+        <receiver
+            android:name=".internal.notification.device.EndCallReceiver"
+            android:exported="false" />
+
         <provider
             android:name=".core.fileupload.GliaFileProvider"
             android:authorities="${applicationId}.com.glia.widgets.fileprovider"

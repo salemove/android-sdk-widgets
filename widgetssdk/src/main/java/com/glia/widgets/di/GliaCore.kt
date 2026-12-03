@@ -52,7 +52,7 @@ internal interface GliaCore {
     fun getQueues(onResult: (Array<Queue>) -> Unit, onError: (GliaException?) -> Unit)
 
     fun queueForEngagement(
-        queueIds: List<String>,
+        queueId: String,
         mediaType: MediaType,
         visitorContextAssetId: String?,
         engagementOptions: EngagementOptions?,
@@ -76,7 +76,7 @@ internal interface GliaCore {
         }
     }
 
-    fun subscribeToQueueStateUpdates(queueIds: List<String>, onError: Consumer<GliaException>, callback: Consumer<Queue>)
+    fun subscribeToQueueStateUpdates(queueId: String, onError: Consumer<GliaException>, callback: Consumer<Queue>)
     fun unsubscribeFromQueueUpdates(onError: Consumer<GliaException>?, callback: Consumer<Queue>)
     fun getCurrentVisitor(onSuccess: (Visitor) -> Unit)
 

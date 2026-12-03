@@ -16,10 +16,10 @@ import io.reactivex.rxjava3.core.Scheduler
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
 import org.junit.After
-import org.junit.Assert.assertArrayEquals
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.mock
+import java.util.Optional
 import java.util.function.Consumer
 import com.glia.widgets.helper.rx.Schedulers as GliaSchedulers
 
@@ -157,22 +157,20 @@ class SecureConversationsRepositoryTest {
     }
 
     @Test
-    fun `sendMessage sends through secureConversations with relevant queue ids`() {
-        val queueIdsSlot = slot<Array<String>>()
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf("queue1", "queue2"))
-        every { secureConversations.sendMessage(any(), capture(queueIdsSlot), any(), any(), any()) } returns Unit
+    fun `sendMessage sends through secureConversations with the relevant queue id`() {
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(QUEUE_ID))
+        every { secureConversations.sendMessage(any(), any(), any(), any(), any()) } returns Unit
 
         repository.sendMessage("content", MESSAGE_ID, {}, {})
 
-        verify { secureConversations.sendMessage(eq("content"), any(), eq(MESSAGE_ID), any(), any()) }
-        assertArrayEquals(arrayOf("queue1", "queue2"), queueIdsSlot.captured)
+        verify { secureConversations.sendMessage(eq("content"), eq(QUEUE_ID), eq(MESSAGE_ID), any(), any()) }
     }
 
     @Test
     fun `sendMessage emits sending state and invokes onSuccess when Core reports success`() {
         val onSuccess: () -> Unit = mockk(relaxed = true)
         val sdkOnSuccessSlot = slot<() -> Unit>()
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf("queue1"))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(QUEUE_ID))
         every { secureConversations.sendMessage(any(), any(), any(), capture(sdkOnSuccessSlot), any()) } returns Unit
 
         val sendingObserver = repository.messageSendingObservable.test()
@@ -189,7 +187,7 @@ class SecureConversationsRepositoryTest {
         val onFailure: (GliaException) -> Unit = mockk(relaxed = true)
         val exception = GliaException("error", GliaException.Cause.INTERNAL_ERROR)
         val sdkOnFailureSlot = slot<(GliaException) -> Unit>()
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf("queue1"))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(QUEUE_ID))
         every { secureConversations.sendMessage(any(), any(), any(), any(), capture(sdkOnFailureSlot)) } returns Unit
 
         val sendingObserver = repository.messageSendingObservable.test()
@@ -202,48 +200,62 @@ class SecureConversationsRepositoryTest {
     }
 
     @Test
-    fun `sendMessage invokes onFailure when relevant queue ids are empty`() {
+    fun `sendMessage invokes onFailure with INVALID_INPUT when there is no relevant queue`() {
         val onFailure: (GliaException) -> Unit = mockk(relaxed = true)
-        every { queueRepository.relevantQueueIds } returns Single.just(emptyList())
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.empty())
+
+        repository.sendMessage("content", MESSAGE_ID, {}, onFailure)
+
+        verify { onFailure.invoke(match { it.cause == GliaException.Cause.INVALID_INPUT }) }
+        verify(inverse = true) { secureConversations.sendMessage(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `sendMessage invokes onFailure when resolving the relevant queue fails`() {
+        val onFailure: (GliaException) -> Unit = mockk(relaxed = true)
+        every { queueRepository.relevantQueueId } returns Single.error(RuntimeException("failed"))
+
+        val sendingObserver = repository.messageSendingObservable.test()
 
         repository.sendMessage("content", MESSAGE_ID, {}, onFailure)
 
         verify { onFailure.invoke(any()) }
         verify(inverse = true) { secureConversations.sendMessage(any(), any(), any(), any(), any()) }
+        sendingObserver.assertValues(false, true, false)
     }
 
     @Test
     fun `sendMessageWithAttachments sends content and file ids through secureConversations`() {
         val fileAttachments = listOf("file1", "file2")
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf("queue1"))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(QUEUE_ID))
         every { secureConversations.sendMessageWithAttachments(any(), any(), any(), any(), any(), any()) } returns Unit
 
         repository.sendMessageWithAttachments("content", fileAttachments, MESSAGE_ID, {}, {})
 
         verify {
-            secureConversations.sendMessageWithAttachments(eq("content"), eq(fileAttachments), any(), eq(MESSAGE_ID), any(), any())
+            secureConversations.sendMessageWithAttachments(eq("content"), eq(fileAttachments), eq(QUEUE_ID), eq(MESSAGE_ID), any(), any())
         }
     }
 
     @Test
     fun `sendSingleChoiceAttachment sends attachment through secureConversations`() {
         val attachment: SingleChoiceAttachment = mockk()
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf("queue1"))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(QUEUE_ID))
         every { secureConversations.sendSingleChoiceAttachment(any(), any(), any(), any(), any()) } returns Unit
 
         repository.sendSingleChoiceAttachment(attachment, MESSAGE_ID, {}, {})
 
-        verify { secureConversations.sendSingleChoiceAttachment(eq(attachment), any(), eq(MESSAGE_ID), any(), any()) }
+        verify { secureConversations.sendSingleChoiceAttachment(eq(attachment), eq(QUEUE_ID), eq(MESSAGE_ID), any(), any()) }
     }
 
     @Test
     fun `sendFileAttachment sends file id through secureConversations`() {
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf("queue1"))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(QUEUE_ID))
         every { secureConversations.sendFileAttachment(any(), any(), any(), any()) } returns Unit
 
         repository.sendFileAttachment(FILE_ID, {}, {})
 
-        verify { secureConversations.sendFileAttachment(eq(FILE_ID), any(), any(), any()) }
+        verify { secureConversations.sendFileAttachment(eq(FILE_ID), eq(QUEUE_ID), any(), any()) }
     }
 
     @Test
@@ -258,5 +270,6 @@ class SecureConversationsRepositoryTest {
     private companion object {
         const val MESSAGE_ID = "message-id"
         const val FILE_ID = "file-id"
+        const val QUEUE_ID = "queue-id"
     }
 }

@@ -18,7 +18,7 @@ object KotlinEntry {
 
         GliaWidgets.init(
             config,
-            { GliaWidgets.getEngagementLauncher(listOf("queue-id")).startChat(activity) },
+            { GliaWidgets.getEngagementLauncher("queue-id").startChat(activity) },
             { }
         )
     }

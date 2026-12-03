@@ -4,12 +4,17 @@ import com.glia.widgets.GliaWidgets
 import com.glia.widgets.GliaWidgetsConfig
 import io.reactivex.rxjava3.core.Flowable
 import io.reactivex.rxjava3.processors.BehaviorProcessor
+import java.util.Optional
 
 internal interface ConfigurationManager {
     val enableBubbleOutsideApp: Boolean
     val enableBubbleInsideApp: Boolean
     val suppressPushNotificationsPermissionRequestDuringAuthentication: Boolean
-    val queueIdsObservable: Flowable<List<String>>
+    /**
+     * The queue ID set by the integrator, or an empty [Optional] when none was given.
+     * Emits nothing until [setQueueId] is called.
+     */
+    val queueIdObservable: Flowable<Optional<String>>
     val visitorContextAssetId: String?
 
     /**
@@ -18,11 +23,11 @@ internal interface ConfigurationManager {
     fun applyConfiguration(config: GliaWidgetsConfig)
 
     /**
-     * Sets queue IDs
-     * [queueIds] A list of queue IDs to be used for the engagement launcher.
-     * When empty or invalid, the default queues will be used.
+     * Sets the queue ID.
+     * [queueId] The ID of the queue to use. When null, invalid or not one of the site's queues,
+     * the site's default queue is used.
      */
-    fun setQueueIds(queueIds: List<String>)
+    fun setQueueId(queueId: String?)
 
     /**
      * Sets the visitor context for the engagement.
@@ -41,8 +46,8 @@ internal class ConfigurationManagerImpl : ConfigurationManager {
     override val enableBubbleInsideApp: Boolean
         get() = _enableBubbleInsideApp
 
-    private var _queueIdsObservable: BehaviorProcessor<List<String>> = BehaviorProcessor.create()
-    override val queueIdsObservable: Flowable<List<String>> = _queueIdsObservable.onBackpressureLatest()
+    private val _queueIdObservable: BehaviorProcessor<Optional<String>> = BehaviorProcessor.create()
+    override val queueIdObservable: Flowable<Optional<String>> = _queueIdObservable.onBackpressureLatest()
 
     private var _visitorContextAssetId: String? = null
     override val visitorContextAssetId: String?
@@ -60,8 +65,8 @@ internal class ConfigurationManagerImpl : ConfigurationManager {
         }
     }
 
-    override fun setQueueIds(queueIds: List<String>) {
-        _queueIdsObservable.onNext(queueIds)
+    override fun setQueueId(queueId: String?) {
+        _queueIdObservable.onNext(Optional.ofNullable(queueId))
     }
 
     override fun setVisitorContextAssetId(visitorContextAssetId: String) {

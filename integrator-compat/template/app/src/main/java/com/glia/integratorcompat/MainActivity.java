@@ -8,8 +8,6 @@ import com.glia.widgets.GliaWidgets;
 import com.glia.widgets.GliaWidgetsConfig;
 import com.glia.widgets.Region;
 
-import java.util.Collections;
-
 // The app is only built, never run, so the configuration values are placeholders
 public class MainActivity extends Activity {
     @Override
@@ -25,7 +23,7 @@ public class MainActivity extends Activity {
 
         GliaWidgets.init(
             config,
-            () -> GliaWidgets.getEngagementLauncher(Collections.singletonList("queue-id")).startChat(this),
+            () -> GliaWidgets.getEngagementLauncher("queue-id").startChat(this),
             exception -> { }
         );
     }

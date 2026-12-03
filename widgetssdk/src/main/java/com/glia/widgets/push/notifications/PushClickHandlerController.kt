@@ -226,7 +226,7 @@ internal class PushClickHandlerControllerImpl(
             )
 
             else -> {
-                configurationManager.setQueueIds(listOfNotNull(pendingPn.queueId))
+                configurationManager.setQueueId(pendingPn.queueId)
                 uiComponentsDispatcher.launchChatScreen(intention)
 
                 Logger.i(

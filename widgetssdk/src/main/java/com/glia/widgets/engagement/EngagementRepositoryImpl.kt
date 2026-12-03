@@ -253,10 +253,10 @@ internal class EngagementRepositoryImpl(
         Logger.i(TAG, "Start queueing for media engagement")
 
         queueIngDisposable.add(
-            queueRepository.relevantQueueIds.subscribe { ids ->
-                if (ids.isNotEmpty()) {
+            queueRepository.relevantQueueId.subscribe({ queueId ->
+                if (queueId.isPresent) {
                     core.queueForEngagement(
-                        queueIds = ids,
+                        queueId = queueId.get(),
                         mediaType = mediaType,
                         visitorContextAssetId = configurationManager.visitorContextAssetId,
                         engagementOptions = null,
@@ -267,7 +267,10 @@ internal class EngagementRepositoryImpl(
                 } else {
                     handleQueueingResponse(GliaException("relevant queues are empty", GliaException.Cause.INVALID_INPUT))
                 }
-            }
+            }, { error ->
+                Logger.e(TAG, "Failed to resolve the queue for queueing", error)
+                handleQueueingResponse(GliaException("failed to resolve the relevant queue", GliaException.Cause.INTERNAL_ERROR))
+            })
         )
     }
 

@@ -466,9 +466,10 @@ class CallState {
             visitorMediaState.getVideo().getStatus() == Media.Status.PLAYING;
     }
 
+    // No visitor audio means no call yet, for example while queued. The visitor is not muted then.
     private boolean isMuted(MediaState visitorMediaState) {
-        return visitorMediaState == null ||
-            visitorMediaState.getAudio() == null ||
+        return visitorMediaState != null &&
+            visitorMediaState.getAudio() != null &&
             visitorMediaState.getAudio().getStatus() != Media.Status.PLAYING;
     }
 

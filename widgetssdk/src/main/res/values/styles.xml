@@ -99,16 +99,6 @@
     </style>
 
     <!-- {@deprecated For internal use only} -->
-    <style name="Application.Glia.Chat.ChatHead">
-        <item name="badgeBackgroundTintList">?attr/gliaBrandPrimaryColor</item>
-        <item name="badgeTextColor">?attr/gliaBaseLightColor</item>
-        <item name="backgroundTintList">?attr/gliaBaseLightColor</item>
-        <item name="operatorPlaceholderIcon">?attr/gliaIconPlaceholder</item>
-        <item name="operatorPlaceholderBackgroundColor">?attr/gliaBrandPrimaryColor</item>
-        <item name="operatorPlaceholderIconTintList">?attr/gliaBaseLightColor</item>
-    </style>
-
-    <!-- {@deprecated For internal use only} -->
     <style name="Application.Glia.Chat.GvaChip" parent="Widget.MaterialComponents.Chip.Choice">
         <item name="android:textAppearance">?attr/textAppearanceBody1</item>
         <item name="shapeAppearanceOverlay">@style/Application.Glia.Chat.GvaChipShapeAppearance</item>

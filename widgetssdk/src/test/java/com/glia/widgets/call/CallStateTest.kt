@@ -44,6 +44,32 @@ class CallStateTest {
         assertFalse(state.showOperatorVideo())
     }
 
+    @Test
+    fun `hold shows the video button as off while the visitor video plays`() {
+        val state = videoCallState(operatorVideo = Media.Status.PLAYING)
+            .visitorMediaStateChanged(mediaState(Media.Status.PLAYING))
+            .setOnHold(true)
+
+        assertTrue(state.hasVideo)
+        assertFalse(state.isVideoButtonActivated())
+    }
+
+    @Test
+    fun `off hold the video button is on while the visitor video plays`() {
+        val state = videoCallState(operatorVideo = Media.Status.PLAYING)
+            .visitorMediaStateChanged(mediaState(Media.Status.PLAYING))
+
+        assertTrue(state.isVideoButtonActivated())
+    }
+
+    @Test
+    fun `off hold the video button is off while the visitor video is paused`() {
+        val state = videoCallState(operatorVideo = Media.Status.PLAYING)
+            .visitorMediaStateChanged(mediaState(Media.Status.PAUSED))
+
+        assertFalse(state.isVideoButtonActivated())
+    }
+
     private fun videoCallState(operatorVideo: Media.Status): CallState = CallState.initial(false)
         .changeVisibility(true)
         .operatorConnecting("Operator", null)

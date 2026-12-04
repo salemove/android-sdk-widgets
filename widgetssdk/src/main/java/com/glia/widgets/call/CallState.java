@@ -392,6 +392,11 @@ class CallState {
         return is2WayVideoCall() && !showOnHold();
     }
 
+    // On hold Core stops the camera, but the visitor video still reports PLAYING.
+    public boolean isVideoButtonActivated() {
+        return hasVideo && !showOnHold();
+    }
+
     public ViewState getSpeakerButtonViewState() {
         if (isCallVisualizer) {
             return ViewState.HIDE;

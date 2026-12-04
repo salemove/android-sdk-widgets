@@ -12,6 +12,7 @@ import androidx.annotation.ColorInt
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.annotation.StyleRes
+import androidx.annotation.VisibleForTesting
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
@@ -23,10 +24,24 @@ private const val TAG = "GliaThemeOverlays"
 private const val NO_RESOURCE = 0
 
 /**
- * Resources are static for the lifetime of the process, so the legacy-mechanism diagnostic is worth
- * reporting exactly once instead of on every Glia surface that is created.
+ * Resources are static for the lifetime of the process, so each theming diagnostic is worth reporting
+ * once instead of on every Glia surface that is created.
  */
-private var legacyOverlayDetectionLogged = false
+private var legacyMechanismChecked = false
+private var gliaThemeChecked = false
+
+/**
+ * Items the removed `UiTheme` read from the `gliaChatStyle` style itself, not from its
+ * `materialThemeOverlay`. Nothing reads them there any more.
+ */
+private val LEGACY_DIRECT_ITEMS: IntArray =
+    intArrayOf(R.attr.whiteLabel, R.attr.gliaAlertDialogButtonUseVerticalAlignment, android.R.attr.fontFamily)
+
+@VisibleForTesting
+internal fun resetGliaThemeDiagnostics() {
+    legacyMechanismChecked = false
+    gliaThemeChecked = false
+}
 
 /**
  * Composes the Glia theme on top of the receiver's live `Resources.Theme`, in place.
@@ -57,6 +72,7 @@ internal fun Context.applyGliaThemeOverlays(
     if (includeLegacyOverlay) {
         resolveLegacyThemeOverlay(legacyActivityStyle)?.let { theme.applyStyle(it, true) }
     }
+    warnIfGliaThemeHasParentTheme(customizationStyle)
     theme.applyStyle(customizationStyle, true)
 }
 
@@ -140,6 +156,10 @@ internal fun Context.gliaAttrBoolean(@AttrRes attr: Int, default: Boolean = fals
  * Resolves the `materialThemeOverlay` of the legacy `gliaChatStyle` style, or `null` when the
  * integrator does not use the legacy mechanism.
  *
+ * The mechanism is deprecated but fully supported: whatever it resolves is applied one layer below
+ * `GliaTheme`, so an integrator can migrate one attribute at a time. Detecting it emits a single
+ * warning naming the replacement - see [reportLegacyMechanismUsage].
+ *
  * @param legacyActivityStyle the resource integrators override to carry `gliaChatStyle`. Only
  * overridden by tests, which must not redefine the library resource itself.
  */
@@ -149,7 +169,7 @@ internal fun Context.resolveLegacyThemeOverlay(
 ): Int? {
     val legacyChatStyle = resolveLegacyChatStyle(legacyActivityStyle) ?: return null
 
-    logLegacyMechanismUsage()
+    reportLegacyMechanismUsage(legacyChatStyle)
 
     return theme.resolveMaterialThemeOverlay(legacyChatStyle)
 }
@@ -175,10 +195,58 @@ private fun Resources.Theme.resolveGliaChatStyle(): Int? {
     return typedValue.resourceId.takeIf { it != NO_RESOURCE }
 }
 
-private fun logLegacyMechanismUsage() {
-    if (legacyOverlayDetectionLogged) return
-    legacyOverlayDetectionLogged = true
-    Logger.i(TAG, "Legacy gliaChatStyle theming detected")
+/**
+ * Warns once per process that the integrator is on the deprecated mechanism, and names its
+ * replacement. A warning rather than info because it is the only signal an integrator gets who
+ * neither reads the release notes nor opens the deprecated styles in the IDE - and it stays quiet
+ * for everyone else, since it fires only when a `gliaChatStyle` is actually declared.
+ *
+ * Contains no integrator values, only the mechanism names.
+ */
+private fun Context.reportLegacyMechanismUsage(@StyleRes legacyChatStyle: Int) {
+    if (legacyMechanismChecked) return
+    legacyMechanismChecked = true
+    Logger.w(
+        TAG,
+        "Deprecated gliaChatStyle theming detected. It still applies, below any GliaTheme values. " +
+            "Move the items from your materialThemeOverlay into a GliaTheme style - the attribute " +
+            "names are unchanged. See docs/theming-migration.md"
+    )
+
+    if (!setsLegacyDirectItems(legacyChatStyle)) return
+    Logger.w(
+        TAG,
+        "The gliaChatStyle style sets whiteLabel, gliaAlertDialogButtonUseVerticalAlignment or " +
+            "android:fontFamily directly. Those items no longer apply. Move them into a GliaTheme " +
+            "style, and use fontFamily instead of android:fontFamily. See docs/theming-migration.md"
+    )
+}
+
+/**
+ * Reads through an empty theme so that only the style and its parents answer. The live theme would
+ * also supply the SDK defaults for these items. `Application.Glia.Chat`, the documented parent, sets none.
+ */
+private fun Context.setsLegacyDirectItems(@StyleRes legacyChatStyle: Int): Boolean =
+    resources.newTheme().obtainStyledAttributes(legacyChatStyle, LEGACY_DIRECT_ITEMS).use { values ->
+        (0 until values.length()).any(values::hasValue)
+    }
+
+/**
+ * `GliaTheme` is applied with `force = true` over the Glia screen's own theme, so a parent theme such
+ * as `Theme.MaterialComponents` would also replace that screen's window attributes. Only a theme sets
+ * `android:windowBackground`, so finding it is enough to tell.
+ */
+private fun Context.warnIfGliaThemeHasParentTheme(@StyleRes customizationStyle: Int) {
+    if (gliaThemeChecked) return
+    gliaThemeChecked = true
+
+    if (!scratchTheme(customizationStyle).resolveAttribute(android.R.attr.windowBackground, TypedValue(), false)) return
+    Logger.w(
+        TAG,
+        "GliaTheme sets android:windowBackground, most likely through a parent theme. GliaTheme is " +
+            "applied over every Glia screen's own theme, so declare it without a parent. " +
+            "See docs/theming-migration.md"
+    )
 }
 
 @StyleRes

@@ -2,6 +2,7 @@ package com.glia.widgets.call
 
 import android.graphics.Color
 import com.android.ide.common.rendering.api.SessionParams
+import com.glia.androidsdk.comms.Media
 import com.glia.widgets.SnapshotTest
 import com.glia.widgets.engagement.MediaType
 import org.junit.Test
@@ -239,6 +240,42 @@ internal class CallViewVideoSnapshotTest : SnapshotTest(
             setupView(
                 callState = video2WayWithFlipButtonState(),
                 unifiedTheme = unifiedThemeWithoutFlipButton()
+            ).root
+        )
+    }
+
+    // MARK: 2-way video call with the operator video paused
+
+    private fun video2WayOperatorVideoPausedState(): CallState = video2WayCallStartedState()
+        .videoCallOperatorVideoStarted(
+            operatorMediaState = operatorMediaState(video = video(status = Media.Status.PAUSED, title = "Operator Video"))
+        )
+
+    @Test
+    fun video2WayOperatorVideoPaused() {
+        snapshot(
+            setupView(
+                callState = video2WayOperatorVideoPausedState()
+            ).root
+        )
+    }
+
+    @Test
+    fun video2WayOperatorVideoPausedWithGlobalColors() {
+        snapshot(
+            setupView(
+                callState = video2WayOperatorVideoPausedState(),
+                unifiedTheme = unifiedThemeWithGlobalColors()
+            ).root
+        )
+    }
+
+    @Test
+    fun video2WayOperatorVideoPausedWithUnifiedTheme() {
+        snapshot(
+            setupView(
+                callState = video2WayOperatorVideoPausedState(),
+                unifiedTheme = unifiedTheme()
             ).root
         )
     }

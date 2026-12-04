@@ -37,6 +37,9 @@ internal interface CallStatus {
     }
 
     /**
+     * An operator is in the engagement, but there is no call yet, or it ended or never connected.
+     * The screen shows the operator as connected, because the screen follows the engagement, not the call.
+     *
      * @hide
      */
     data class EngagementOngoingOperatorIsConnecting(

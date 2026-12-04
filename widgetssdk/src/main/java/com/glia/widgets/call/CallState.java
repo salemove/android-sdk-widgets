@@ -410,7 +410,7 @@ class CallState {
     public ViewState getChatButtonViewState() {
         if (isCallVisualizer) {
             return ViewState.HIDE;
-        } else if (isAudioCall() || isVideoCall() || is2WayVideoCall()) {
+        } else if (isMediaEngagementStarted()) {
             return ViewState.SHOW;
         } else {
             return ViewState.DISABLE;
@@ -431,11 +431,11 @@ class CallState {
     }
 
     public boolean showContinueBrowsingView() {
-        return isCallOngoingAndOperatorIsConnecting() || isCallNotOngoing() || showOnHold();
+        return isCallNotOngoing() || showOnHold();
     }
 
     public boolean showOperatorNameView() {
-        return isCallOngoingAndOperatorConnected() || isTransferring();
+        return isCallOngoingAndOperatorConnected() || isCallOngoingAndOperatorIsConnecting() || isTransferring();
     }
 
     public boolean showCompanyNameView() {
@@ -443,7 +443,7 @@ class CallState {
     }
 
     public boolean showOperatorStatusViewRippleAnimation() {
-        return isCallNotOngoing() || isCallOngoingAndOperatorIsConnecting() || isTransferring();
+        return isCallNotOngoing() || isTransferring();
     }
 
     public boolean showOnHold() {

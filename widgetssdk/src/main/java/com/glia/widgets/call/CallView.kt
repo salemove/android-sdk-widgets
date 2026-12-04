@@ -118,7 +118,6 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     private val companyNameView: TextView get() = binding.companyNameView
     private val msrView: TextView get() = binding.msrView
     private val callTimerView: ThemedStateText get() = binding.callTimerView
-    private val connectingView: ThemedStateText get() = binding.connectingView
     private val continueBrowsingView: TextView get() = binding.continueBrowsingView
     private val operatorVideoContainer: FrameLayout get() = binding.operatorVideoContainer
     private val onHoldTextView: ThemedStateText get() = binding.onHoldText
@@ -287,13 +286,10 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     }
 
     private fun handleOperatorStatusViewOperatorImage(state: CallState) {
-        if (state.isCallOngoingAndOperatorConnected) {
+        if (state.isCallOngoingAndOperatorConnected || state.isCallOngoingAndOperatorIsConnecting) {
             showOperatorProfileImageOnConnected(state)
-        } else if (state.isCallOngoingAndOperatorIsConnecting) {
-            showOperatorProfileImageOnConnecting(state)
         } else {
             operatorStatusView.showPlaceholder()
-            connectingView.setLocaleText(R.string.android_call_queue_message)
         }
     }
 
@@ -302,14 +298,6 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
             operatorStatusView.showProfileImageOnConnect(state.callStatus.operatorProfileImageUrl)
         } else {
             operatorStatusView.showPlaceHolderWithIconPaddingOnConnect()
-        }
-    }
-
-    private fun showOperatorProfileImageOnConnecting(state: CallState) {
-        if (state.callStatus.operatorProfileImageUrl != null) {
-            operatorStatusView.showProfileImage(state.callStatus.operatorProfileImageUrl)
-        } else {
-            operatorStatusView.showPlaceholder()
         }
     }
 
@@ -436,7 +424,6 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
             companyNameView.typeface = it
             msrView.typeface = it
             callTimerView.typeface = it
-            connectingView.typeface = it
             continueBrowsingView.typeface = it
             chatButtonLabel.typeface = it
             videoButtonLabel.typeface = it
@@ -701,15 +688,7 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
                 }
             }
 
-            callState.isCallOngoingAndOperatorIsConnecting -> {
-                // connecting connectingView, operatorNameView, callTimerView
-                callTheme?.connect?.connecting?.apply {
-                    title?.also(operatorNameView::applyThemeOrDefault)
-                    description?.also(connectingView::applyThemeOrDefault)
-                }
-            }
-
-            callState.isCallOngoingAndOperatorConnected -> {
+            callState.isCallOngoingAndOperatorConnected || callState.isCallOngoingAndOperatorIsConnecting -> {
                 // connected operatorNameView, callTimerView
                 invalidateOperatorNameViewTheme()
             }
@@ -726,7 +705,6 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
                     title?.also(companyNameView::applyTextTheme)
                     description?.also(msrView::applyTextTheme)
                     operatorNameView.restoreDefaultTheme()
-                    connectingView.restoreDefaultTheme()
                 }
             }
         }
@@ -740,8 +718,6 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
 
     override fun emitState(callState: CallState) {
         post {
-            connectingView.setLocaleText(R.string.android_call_queue_message)
-
             handleCallTimerView(callState)
 
             // No need to manage the remaining view's states if only time has changed
@@ -758,11 +734,6 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
             }
 
             operatorNameView.text = callState.callStatus.formattedOperatorName
-            connectingView.setLocaleContentDescription(
-                R.string.engagement_connection_screen_connect_with,
-                StringKeyPair(StringKey.OPERATOR_NAME, callState.callStatus.formattedOperatorName ?: ""),
-                StringKeyPair(StringKey.BADGE_VALUE, "")
-            )
             companyNameView.setLocaleText(R.string.general_company_name)
             companyNameView.setLocaleHint(R.string.general_company_name)
             msrView.setLocaleText(R.string.android_call_queue_message)
@@ -817,7 +788,6 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
             operatorNameView.isVisible = callState.showOperatorNameView()
             companyNameView.isVisible = callState.showCompanyNameView()
             msrView.isVisible = callState.isCallNotOngoing
-            connectingView.isVisible = callState.isCallOngoingAndOperatorIsConnecting
             onHoldTextView.isVisible = callState.showOnHold()
             handleContinueBrowsingView(callState)
             handleOperatorStatusViewState(callState)

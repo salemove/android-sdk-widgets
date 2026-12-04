@@ -173,17 +173,6 @@ internal class CallActivityTest {
     }
 
     @Test
-    fun testConnectingViewContentDescription() {
-        callView.emitState(testCallState(callStatus, isVisible = true))
-        val expected = appContext.getString(
-            R.string.engagement_connection_screen_connect_with,
-            "FormattedOperatorName",
-            ""
-        )
-        Espresso.onView(ViewMatchers.withId(R.id.connecting_view)).check(ViewAssertions.matches(ViewMatchers.withContentDescription(expected)))
-    }
-
-    @Test
     fun testVisitorVideoContainerContentDescription() {
         callView.emitState(testCallState(callStatus, isVisible = true))
         val expected = appContext.getString(R.string.call_visitor_video_accessibility_label)

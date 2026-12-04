@@ -5,15 +5,66 @@ import com.glia.androidsdk.comms.Media
 import com.glia.androidsdk.comms.MediaState
 import com.glia.androidsdk.comms.Video
 import com.glia.widgets.engagement.MediaType
+import com.glia.widgets.helper.Logger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 
 class CallStateTest {
     private val queuedAudioCall: CallState = CallState.initial(false).initCall(MediaType.AUDIO)
+
+    // Debug logs go to android.util.Log, which does not run in a plain JVM test.
+    @Before
+    fun setUp() {
+        Logger.setIsDebug(false)
+    }
+
+    @Test
+    fun `an operator whose call never connected shows as connected and enables chat`() {
+        val state = queuedAudioCall.operatorConnecting("Operator", "https://example.com/operator.png")
+
+        assertOperatorShownWithoutCall(state)
+    }
+
+    @Test
+    fun `an operator whose call ended shows as connected and enables chat`() {
+        val state = audioCallState(isCallVisualizer = false).backToOngoing()
+
+        assertOperatorShownWithoutCall(state)
+    }
+
+    @Test
+    fun `a call that ends in Call Visualizer keeps the chat button hidden`() {
+        val state = audioCallState(isCallVisualizer = true).backToOngoing()
+
+        assertEquals(CallState.ViewState.HIDE, state.chatButtonViewState)
+    }
+
+    @Test
+    fun `the call coming back after it ended shows the audio call again`() {
+        val state = audioCallState(isCallVisualizer = false)
+            .backToOngoing()
+            .audioCallStarted(mediaState(audio(Media.Status.PLAYING)), "00:00")
+
+        assertTrue(state.isAudioCall())
+        assertEquals("Operator", state.callStatus.formattedOperatorName)
+        assertEquals(CallState.ViewState.SHOW, state.chatButtonViewState)
+        assertEquals(CallState.ViewState.SHOW, state.muteButtonViewState)
+        assertTrue(state.showCallTimerView())
+    }
+
+    @Test
+    fun `a queued call shows the queue texts and disables chat`() {
+        assertTrue(queuedAudioCall.showContinueBrowsingView())
+        assertTrue(queuedAudioCall.showCompanyNameView())
+        assertTrue(queuedAudioCall.showOperatorStatusViewRippleAnimation())
+        assertFalse(queuedAudioCall.showOperatorNameView())
+        assertEquals(CallState.ViewState.DISABLE, queuedAudioCall.chatButtonViewState)
+    }
 
     @Test
     fun `paused operator video shows the operator status view instead of the video`() {
@@ -116,6 +167,27 @@ class CallStateTest {
             override fun getVideo(): Video = video
         }
     }
+
+    private fun assertOperatorShownWithoutCall(state: CallState) {
+        assertEquals("Operator", state.callStatus.formattedOperatorName)
+        assertEquals("https://example.com/operator.png", state.callStatus.operatorProfileImageUrl)
+        assertTrue(state.showOperatorStatusView())
+        assertTrue(state.showOperatorNameView())
+        assertEquals(CallState.ViewState.SHOW, state.chatButtonViewState)
+        // The queue texts and the queue ripple must not show while an operator is in the engagement.
+        assertFalse(state.showContinueBrowsingView())
+        assertFalse(state.showCompanyNameView())
+        assertFalse(state.showOperatorStatusViewRippleAnimation())
+        // There is no call to time, mute or route to the speaker.
+        assertFalse(state.showCallTimerView())
+        assertEquals(CallState.ViewState.DISABLE, state.muteButtonViewState)
+        assertEquals(CallState.ViewState.DISABLE, state.speakerButtonViewState)
+    }
+
+    private fun audioCallState(isCallVisualizer: Boolean): CallState = CallState.initial(isCallVisualizer)
+        .initCall(MediaType.AUDIO)
+        .operatorConnecting("Operator", "https://example.com/operator.png")
+        .audioCallStarted(mediaState(audio(Media.Status.PLAYING)), "00:01")
 
     private fun audio(status: Media.Status): Audio = mock { on { this.status } doReturn status }
 

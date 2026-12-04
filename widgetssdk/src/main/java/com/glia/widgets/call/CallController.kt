@@ -150,17 +150,22 @@ internal class CallController(
             override fun getAudio(): Audio? = null
         }
 
+        // A visitor update, like a mute, comes with the last operator update again. Handling that again would
+        // bring back the old operator media, for example over the transferring status. Each operator update gets
+        // its own Optional, so compare those by reference: Core can change a MediaState and send the same object.
+        var handledOperatorUpdate: Optional<MediaState>? = null
         Flowable.combineLatest(
             visitorMediaUseCase().startWithItem(initialState).map { Optional.of(it) },
             operatorMediaUseCase().startWithItem(initialState).map { Optional.of(it) }
         ) { visitorState, operatorState ->
             Pair(visitorState, operatorState)
         }.debounce(200, TimeUnit.MILLISECONDS)
-            .subscribe {
-                val visitorMedia = it.first.orElse(null)
-                val operatorMedia = it.second.orElse(null)
-                onNewVisitorMediaState(visitorMedia)
-                onNewOperatorMediaState(operatorMedia)
+            .subscribe { (visitorUpdate, operatorUpdate) ->
+                onNewVisitorMediaState(visitorUpdate.orElse(null))
+                if (operatorUpdate !== handledOperatorUpdate) {
+                    handledOperatorUpdate = operatorUpdate
+                    onNewOperatorMediaState(operatorUpdate.get())
+                }
             }.also(disposable::add)
     }
 

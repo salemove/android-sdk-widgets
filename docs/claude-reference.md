@@ -145,7 +145,7 @@ Both channels are required when logging on public API paths:
 
 1. **Never add a singleton class.** Use the `Dependencies` object. `GliaWidgets` and `Dependencies` are the only sanctioned Kotlin `object` singletons. Java `*Factory` static fields are grandfathered.
 
-2. **Never call `GliaWidgets.onAppCreate()` from integrator code or tests.** It is deprecated and redundant because `InitializationProvider` already invoked the initialization path; calling it again re-runs setup and risks double-init side effects. Evidence: `widgetssdk/src/main/java/com/glia/widgets/GliaWidgets.kt`
+2. **Never add a public app-create entry point to `GliaWidgets`.** `InitializationProvider` already invokes the initialization path before `Application.onCreate()`; a second public entry re-runs setup and risks double-init side effects. The deprecated `GliaWidgets.onAppCreate()` was removed in MOB-5542 for exactly this reason. Evidence: `widgetssdk/src/main/java/com/glia/widgets/InitializationProvider.kt`
 
 3. **Never store Activity, Fragment, or View in static fields outside `ControllerFactory`'s retained slots.** Memory leaks. Use the `resumedActivity: Flowable<WeakReference<Activity>>` surface exposed by the registered `ActivityLifecycleCallbacks` watchers.
 
@@ -195,9 +195,7 @@ Both channels are required when logging on public API paths:
 
 **Snapshot-variant test tasks only exist when `testBuildType=snapshot`.** AGP 9 registers unit-test components solely for `android.testBuildType` (default `debug`), so `testSnapshotUnitTest`/`verifyPaparazziSnapshot` are absent on a plain checkout. Use `./gradlew widgetssdk:test` for unit tests and the `./gradlew widgetssdk:verifySnapshots` / `recordSnapshots` wrappers for snapshot tests — they run a nested build with `-PtestBuildType=snapshot`. Unit tests stay out of the snapshot variant via `test.java.srcDirs = []` **and** `test.kotlin.srcDirs = []` (clearing only `java` is a no-op under AGP 9 built-in Kotlin), with sources re-added only to `testDebug`/`testRelease`.
 
-**Screen sharing in Widgets SDK was fully removed (MOB-4366).** It is not deprecated — it was deleted. Any residual references are dead ends. CallVisualizer retains screen sharing capability; that is a separate path.
-
-**Secure Conversations ↔ Live engagement transitions are a known regression area.** The bidirectional transition (GVA→SC and SC→Live upgrade) has produced multiple regressions: SC banner lingering after SC→Live transition, pre-engagement hint persisting after SC upgrades to Live. Regression-test both directions on any change touching `SecureConversationsRepository`, `EngagementRepository` state transitions, or the SC↔Live upgrade path.
+**Secure Conversations ↔ Live engagement transitions are a known regression area.** The bidirectional transition (GVA→SC and an SC becoming real-time) has produced multiple regressions: SC banner lingering after an SC becoming real-time, pre-engagement hint persisting after an SC becoming real-time. Regression-test both directions on any change touching `SecureConversationsRepository`, `EngagementRepository` state transitions, or the SC ↔ live chat path.
 
 **Auth + engagement-end lifecycle boundary is fragile.** A fix for "engagement end during de-authentication" was deliberately reverted (commit `bdcf1895`). A flag was added separately to suppress the push notification permission dialog during authentication flow. Any change touching auth state, engagement end, or push notification permission timing in the same commit should be treated with heightened caution.
 
@@ -232,10 +230,11 @@ Both channels are required when logging on public API paths:
 All of the following pins have WHY comments in `gradle/libs.versions.toml` and must not be changed without resolving the underlying issue:
 
 - `core-ktx 1.18.0` — version 1.19.0 hard-requires `compileSdk 37`, which the SDK module (`compileSdk 36`) does not use.
-- `lifecycle-process 2.10.0` — version 2.11.0+ requires `compileSdk 37`, which the SDK module does not use.
+- `lifecycle-process 2.10.0` — 2.11.0 itself needs only `compileSdk 34`, but lifecycle artifacts align to one version: pinning 2.11.0 moves a Compose integrator's `lifecycle-runtime-compose` / `lifecycle-viewmodel-compose` to 2.11.0, which need `compileSdk 37` and AGP 9.1.0. Core SDK 4.0.6 pins 2.10.0 for the same reason.
 - `dokka 2.2.0` — Kotlin and Dokka must share the same minor version (project is on Kotlin 2.2.21).
 - `paparazzi 2.0.0-alpha05` — older-than-alpha04 versions reference `BaseExtension`, which AGP 9 removed; alpha05 is still built against its own bundled Kotlin compiler (unrelated to the project's Kotlin pin) and only raises its internal Gradle requirement to 9.3.1. Keep the HTML-test-reports workaround in `widgetssdk/build.gradle` regardless of Paparazzi version.
-- `coil 3.4.0` / `ktor 3.4.3` — the next minor of each (`3.5.0`) is built against a newer Kotlin than the project's 2.2.21 pin (Coil 3.5.0 ships Kotlin 2.4.0 metadata; Ktor 3.5.x is built on Kotlin 2.3.21).
+- `coil 3.3.0` — 3.4.0 pulls `kotlin-stdlib` 2.3.10, raising the integrator's minimum Kotlin to 2.2.0; 3.5.0 ships Kotlin 2.4.0 metadata, unreadable by the project's Kotlin 2.2.21 compiler.
+- `ktor 3.4.3` — 3.5.x is built on Kotlin 2.3.21, above the project's 2.2.21 pin.
 - `leakcanary 3.0-alpha-8` — 3.0-alpha-9 ships an `<adaptive-icon>` resource requiring `sdk 26`, which breaks AAPT resource linking at this project's `minSdk 24`.
 
 ### Forced Resolution Rules
@@ -250,7 +249,7 @@ All of the following pins have WHY comments in `gradle/libs.versions.toml` and m
 
 ### Build Type and Variant Behavior
 
-- Core SDK is declared per build type: `releaseApi`, `debugApi`, `snapshotApi`. The `snapshot` build type cannot use `includeBuild` composite for local Core SDK substitution.
+- Core SDK is declared per build type as `implementation` (not `api`) — `releaseImplementation`, `debugImplementation`, `snapshotImplementation` — so it stays off the integrator's compile classpath while remaining a transitive runtime dependency (MOB-4245). The `snapshot` build type cannot use `includeBuild` composite for local Core SDK substitution.
 - Firebase BOM and `firebase-messaging` are declared as `implementation` in the SDK module but stripped from the published POM via `excludeOptionalDependencies`.
 - Demo app targets `compileSdk 37`; SDK module targets `compileSdk 36`.
 - Paparazzi is applied only inside the `snapshot buildTypes` block — non-standard placement, intentional.
@@ -343,7 +342,7 @@ Maven Central signing: `ORG_GRADLE_PROJECT_signAllPublications=true` is set by B
 
 - `widgetssdk/src/main/java/com/glia/widgets/di/UseCaseFactory.java` — moves in lockstep with `ControllerFactory.java`. Every new use case registration lands here. Same Java-retention caveat.
 
-- `widgetssdk/src/main/java/com/glia/widgets/chat/controller/ChatController.kt` — convergence point for Secure Conversations ↔ Live transitions, media upgrade logic, read tracking, and telemetry. Java→Kotlin migration history; accumulates targeted fixes for chat-related edge cases.
+- `widgetssdk/src/main/java/com/glia/widgets/chat/controller/ChatController.kt` — convergence point for SC ↔ live chat transitions, media upgrade logic, read tracking, and telemetry. Java→Kotlin migration history; accumulates targeted fixes for chat-related edge cases.
 
 ### Recurring Fix Patterns
 
@@ -354,8 +353,6 @@ Maven Central signing: `ORG_GRADLE_PROJECT_signAllPublications=true` is set by B
 - **Snapshot updates after rebase are a recurring commit pattern.** Before pushing any rebase, run `./gradlew widgetssdk:recordSnapshots` and include resulting PNG changes.
 
 ### Architectural Decisions — Never Revert
-
-- **Screen sharing removal from Widgets SDK (MOB-4366)** — deliberately deleted, not deprecated. Residual references are dead ends. CallVisualizer retains screen sharing as a separate code path. Never propose restoring Widgets-side screen sharing.
 
 - **`use_overlay` flag deprecation** — the "display bubble inside app" behavior was reverted once. Replacement flags are `enableBubbleOutsideApp` and `enableBubbleInsideApp`. Never propose reinstating `use_overlay`.
 

@@ -29,12 +29,14 @@ import com.glia.widgets.filepreview.data.source.local.DownloadsFolderDataSource
 import com.glia.widgets.helper.ApplicationLifecycleManager
 import com.glia.widgets.helper.DeviceMonitor
 import com.glia.widgets.helper.GliaActivityManagerImpl
+import com.glia.widgets.helper.IntentHelper
 import com.glia.widgets.helper.IntentHelperImpl
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.Logger.SITE_ID_KEY
 import com.glia.widgets.helper.Logger.addGlobalMetadata
 import com.glia.widgets.helper.ResourceProvider
 import com.glia.widgets.helper.orNotApplicable
+import com.glia.widgets.helper.runIntegratorCallback
 import com.glia.widgets.helper.rx.GliaWidgetsSchedulers
 import com.glia.widgets.helper.rx.Schedulers
 import com.glia.widgets.helper.stringValue
@@ -45,6 +47,7 @@ import com.glia.widgets.internal.authentication.toCoreType
 import com.glia.widgets.internal.callvisualizer.CallVisualizerManager
 import com.glia.widgets.internal.chathead.ChatHeadManager
 import com.glia.widgets.internal.dialog.PermissionDialogManager
+import com.glia.widgets.internal.notification.OngoingCallNotificationManager
 import com.glia.widgets.internal.notification.device.INotificationManager
 import com.glia.widgets.internal.notification.device.NotificationManager
 import com.glia.widgets.internal.permissions.PermissionManager
@@ -54,6 +57,8 @@ import com.glia.widgets.launcher.ConfigurationManager
 import com.glia.widgets.launcher.ConfigurationManagerImpl
 import com.glia.widgets.launcher.EngagementLauncher
 import com.glia.widgets.launcher.EngagementLauncherImpl
+import com.glia.widgets.lifecycle.LifecycleEvents
+import com.glia.widgets.lifecycle.LifecycleEventsImpl
 import com.glia.widgets.liveobservation.LiveObservation
 import com.glia.widgets.liveobservation.LiveObservationImpl
 import com.glia.widgets.locale.LocaleProvider
@@ -84,6 +89,9 @@ internal object Dependencies {
     lateinit var callVisualizerManager: CallVisualizerManager
         private set
 
+    lateinit var ongoingCallNotificationManager: OngoingCallNotificationManager
+        @VisibleForTesting set
+
     @JvmStatic
     lateinit var useCaseFactory: UseCaseFactory
         @VisibleForTesting set
@@ -106,8 +114,11 @@ internal object Dependencies {
         @VisibleForTesting set
 
     @JvmStatic
+    val intentHelper: IntentHelper by lazy { IntentHelperImpl() }
+
+    @JvmStatic
     val activityLauncher: ActivityLauncher by lazy {
-        ActivityLauncherImpl(IntentHelperImpl(), repositoryFactory.engagementRepository)
+        ActivityLauncherImpl(intentHelper, repositoryFactory.engagementRepository)
     }
 
     @JvmStatic
@@ -135,7 +146,9 @@ internal object Dependencies {
     val pushNotifications: PushNotifications by lazy {
         PushNotificationsImpl(
             gliaCore.pushNotifications,
-            controllerFactory.secureMessagingPushController
+            controllerFactory.secureMessagingPushController,
+            controllerFactory.interactionPushController,
+            controllerFactory.pushClickHandlerController
         )
     }
 
@@ -156,6 +169,11 @@ internal object Dependencies {
     @JvmStatic
     val liveObservation: LiveObservation by lazy {
         LiveObservationImpl(gliaCore.liveObservation)
+    }
+
+    @JvmStatic
+    val lifecycleEvents: LifecycleEvents by lazy {
+        LifecycleEventsImpl(useCaseFactory.gliaLifecycleEventUseCase)
     }
 
     private val applicationLifecycleManager: ApplicationLifecycleManager by lazy {
@@ -188,7 +206,6 @@ internal object Dependencies {
             repositoryFactory,
             permissionManager,
             PermissionDialogManager(application),
-            notificationManager,
             configurationManager,
             ChatHeadManager(application),
             audioControlManager,
@@ -199,6 +216,16 @@ internal object Dependencies {
             application
         )
         initAudioControlManager(audioControlManager, useCaseFactory.createOnAudioStartedUseCase())
+        ongoingCallNotificationManager = OngoingCallNotificationManager(
+            useCaseFactory.engagementStateUseCase,
+            useCaseFactory.visitorMediaUseCase,
+            useCaseFactory.operatorMediaUseCase,
+            useCaseFactory.acceptMediaUpgradeOfferUseCase,
+            useCaseFactory.createCallNotificationUseCase(),
+            permissionManager,
+            notificationManager
+        )
+        application.registerActivityLifecycleCallbacks(ongoingCallNotificationManager)
 
         managerFactory = ManagerFactory(useCaseFactory)
         clearSharedAttachmentsCache()
@@ -274,25 +301,6 @@ internal object Dependencies {
         )
     }
 
-    /**
-     * Legacy synchronous initialization: the SDK is considered initialized as soon as this
-     * method returns, and failures are thrown to the caller as [GliaWidgetsException].
-     */
-    @JvmStatic
-    @Throws(GliaWidgetsException::class)
-    fun onSdkInit(gliaWidgetsConfig: GliaWidgetsConfig) {
-        initLogger(gliaWidgetsConfig)
-        Logger.i(TAG, "Initialize Glia Widgets SDK")
-
-        gliaCore.init(gliaWidgetsConfig)
-
-        initializeWidgets(gliaWidgetsConfig)
-        GliaLogger.i(LogEvents.WIDGETS_SDK_CONFIGURED)
-
-        setupLoggingMetadata(gliaWidgetsConfig)
-        gliaThemeManager.applyJsonConfig(gliaWidgetsConfig.uiJsonRemoteConfig)
-    }
-
     @JvmStatic
     fun onSdkInit(gliaWidgetsConfig: GliaWidgetsConfig, onComplete: OnComplete, onError: OnError) {
         initLogger(gliaWidgetsConfig)
@@ -300,7 +308,7 @@ internal object Dependencies {
 
         gliaCore.init(gliaWidgetsConfig, onComplete = {
             initializeWidgets(gliaWidgetsConfig)
-            onComplete.onComplete()
+            runIntegratorCallback { onComplete.onComplete() }
             GliaLogger.i(LogEvents.WIDGETS_SDK_CONFIGURED)
         }, onError = onError)
 
@@ -313,6 +321,10 @@ internal object Dependencies {
         repositoryFactory.initialize()
         configurationManager.applyConfiguration(gliaWidgetsConfig)
         localeProvider.setCompanyName(gliaWidgetsConfig.companyName)
+
+        // Must stay last: flushes a push notification click parked before initialization, and the flush
+        // reads the repositories wired up above.
+        controllerFactory.pushClickHandlerController.onSdkInitialized()
     }
 
     // Copies made for opening or sharing local attachments are only needed while the process that made them is alive.
@@ -331,7 +343,7 @@ internal object Dependencies {
 //        TelemetryHelper.init(gliaConfig) // TODO: improve telemetry initialization strategy
         GliaTelemetry.setGlobalAttribute(GlobalAttribute.SdkWidgetsVersion, BuildConfig.GLIA_WIDGETS_SDK_VERSION)
         GliaLogger.i(LogEvents.WIDGETS_SDK_CONFIGURING) {
-            put(EventAttribute.Environment, gliaWidgetsConfig.region?.stringValue ?: gliaWidgetsConfig.regionString.orNotApplicable)
+            put(EventAttribute.Environment, gliaWidgetsConfig.region?.stringValue.orNotApplicable)
             put(EventAttribute.LocaleCode, gliaWidgetsConfig.manualLocaleOverride)
         }
     }
@@ -343,7 +355,7 @@ internal object Dependencies {
 
     @JvmStatic
     fun getAuthenticationManager(behavior: Authentication.Behavior): AuthenticationManager =
-        AuthenticationManager(gliaCore.getAuthentication(behavior.toCoreType()), authenticationRequestCallback).apply {
+        AuthenticationManager(gliaCore.getAuthentication(behavior.toCoreType()), authenticationRequestCallback, schedulers.mainScheduler).apply {
             authenticationManagerProvider.authenticationManager = this
         }
 

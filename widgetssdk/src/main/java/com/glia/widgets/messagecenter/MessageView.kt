@@ -234,7 +234,7 @@ internal class MessageView(context: Context, attrs: AttributeSet?, defStyleAttr:
     private fun showSendMessageGroup(state: MessageCenterState) {
         sendMessageGroup.isVisible = true
 
-        if (state.addAttachmentButtonVisible) {
+        if (state.addAttachmentButtonVisible && state.isFileUploadAvailable) {
             addAttachmentButton.visibility = VISIBLE
             addAttachmentButton.isEnabled = state.addAttachmentButtonEnabled
 

@@ -9,7 +9,7 @@ import com.glia.androidsdk.NetworkTracker
 import com.glia.androidsdk.Operator
 import com.glia.androidsdk.RequestCallback
 import com.glia.androidsdk.chat.AttachmentFile
-import com.glia.androidsdk.chat.ChatMessage
+import com.glia.androidsdk.chat.ChatHistory
 import com.glia.androidsdk.comms.EngagementOptions
 import com.glia.androidsdk.engagement.Survey
 import com.glia.androidsdk.fcm.PushNotifications
@@ -32,6 +32,7 @@ import com.glia.widgets.callbacks.OnComplete
 import com.glia.widgets.callbacks.OnError
 import com.glia.widgets.engagement.MediaType
 import com.glia.widgets.helper.Logger
+import com.glia.widgets.helper.runIntegratorCallback
 import com.glia.widgets.helper.toCoreType
 import com.glia.widgets.queue.toCoreType
 import com.glia.widgets.toWidgetsType
@@ -65,17 +66,6 @@ internal class GliaCoreImpl : GliaCore {
         get() = Glia.getLiveObservation()
 
     @Synchronized
-    @Throws(GliaWidgetsException::class)
-    override fun init(config: GliaWidgetsConfig) {
-        try {
-            @Suppress("DEPRECATION")
-            Glia.init(config.toCoreType())
-        } catch (gliaException: GliaException) {
-            throw gliaException.toWidgetsType()
-        }
-    }
-
-    @Synchronized
     override fun init(config: GliaWidgetsConfig, onComplete: OnComplete, onError: OnError) {
         // The initialization result is delivered asynchronously via the callbacks, but config
         // mapping and `Glia.init` can still throw synchronously (e.g. missing required
@@ -95,7 +85,7 @@ internal class GliaCoreImpl : GliaCore {
     }
 
     private fun reportInitializationFailure(onError: OnError, error: GliaWidgetsException, loggedError: Throwable = error) {
-        onError.onError(error)
+        runIntegratorCallback { onError.onError(error) }
 
         Logger.e(TAG, "Glia Widgets SDK initialization failed", loggedError)
         GliaLogger.e(LogEvents.WIDGETS_SDK_UNCATEGORIZED, "Glia Widgets SDK initialization failed", loggedError)
@@ -170,8 +160,12 @@ internal class GliaCoreImpl : GliaCore {
         Glia.fetchFile(attachmentFile, callback)
     }
 
-    override fun getChatHistory(callback: RequestCallback<List<ChatMessage>?>) {
-        Glia.getChatHistory { messages, exception -> callback.onResult(messages?.toList(), exception) }
+    override fun getChatHistory(onSuccess: (ChatHistory) -> Unit, onError: (GliaException) -> Unit) {
+        Glia.getChatHistory(onSuccess, onError)
+    }
+
+    override fun getChatHistory(olderPage: ChatHistory.OlderPage, onSuccess: (ChatHistory) -> Unit, onError: (GliaException) -> Unit) {
+        Glia.getChatHistory(olderPage, onSuccess, onError)
     }
 
     override fun getQueues(onResult: (Array<Queue>) -> Unit, onError: (GliaException?) -> Unit) {
@@ -181,7 +175,7 @@ internal class GliaCoreImpl : GliaCore {
     }
 
     override fun queueForEngagement(
-        queueIds: List<String>,
+        queueId: String,
         mediaType: MediaType,
         visitorContextAssetId: String?,
         engagementOptions: EngagementOptions?,
@@ -189,7 +183,7 @@ internal class GliaCoreImpl : GliaCore {
         callback: Consumer<GliaException?>
     ) {
         Glia.queueForEngagement(
-            queueIds.toTypedArray(),
+            queueId,
             mediaType.toCoreType(),
             visitorContextAssetId,
             engagementOptions,
@@ -214,8 +208,8 @@ internal class GliaCoreImpl : GliaCore {
         Glia.getSiteInfo(callback)
     }
 
-    override fun clearVisitorSession() {
-        Glia.clearVisitorSession()
+    override fun clearVisitorSession(stopPushNotifications: Boolean) {
+        Glia.clearVisitorSession(stopPushNotifications)
     }
 
     override fun getOperator(operatorId: String, callback: RequestCallback<Operator?>) {
@@ -224,8 +218,8 @@ internal class GliaCoreImpl : GliaCore {
 
     override fun getAuthentication(behavior: Authentication.Behavior): Authentication = Glia.getAuthentication(behavior)
 
-    override fun subscribeToQueueStateUpdates(queueIds: List<String>, onError: Consumer<GliaException>, callback: Consumer<Queue>) {
-        Glia.subscribeToQueueStateUpdates(queueIds.toTypedArray(), onError, callback)
+    override fun subscribeToQueueStateUpdates(queueId: String, onError: Consumer<GliaException>, callback: Consumer<Queue>) {
+        Glia.subscribeToQueueStateUpdates(queueId, onError, callback)
     }
 
     override fun unsubscribeFromQueueUpdates(onError: Consumer<GliaException>?, callback: Consumer<Queue>) {

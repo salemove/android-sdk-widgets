@@ -355,8 +355,7 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
             positiveButtonClickListener = {
                 resetDialogStateAndDismiss()
                 callController?.endEngagementDialogYesClicked()
-                onEndListener?.onEnd()
-                callEnded()
+                closeAfterQueueLeft()
             },
             negativeButtonClickListener = {
                 resetDialogStateAndDismiss()
@@ -889,6 +888,11 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
 
     override fun destroyView() {
         onEndListener?.onEnd()
+    }
+
+    override fun closeAfterQueueLeft() {
+        onEndListener?.onEnd()
+        callEnded()
     }
 
     override fun minimizeView() {

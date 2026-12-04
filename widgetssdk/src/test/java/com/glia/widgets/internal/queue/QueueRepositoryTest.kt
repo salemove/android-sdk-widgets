@@ -13,14 +13,18 @@ import com.glia.widgets.queue.toWidgetsType
 import io.mockk.CapturingSlot
 import io.mockk.clearMocks
 import io.mockk.every
+import io.mockk.mockkStatic
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import io.reactivex.rxjava3.functions.Predicate
 import io.reactivex.rxjava3.processors.BehaviorProcessor
 import io.reactivex.rxjava3.processors.PublishProcessor
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import java.util.Optional
 import java.util.function.Consumer
 import com.glia.androidsdk.queuing.Queue as CoreSdkQueue
 
@@ -38,14 +42,14 @@ class QueueRepositoryTest {
     private lateinit var networkStateProcessor: BehaviorProcessor<NetworkState>
     private lateinit var deviceStateProcessor: BehaviorProcessor<DeviceState>
 
-    private val configurationQueuesProcessor: PublishProcessor<List<String>> = PublishProcessor.create()
+    private val configurationQueueIdProcessor: PublishProcessor<Optional<String>> = PublishProcessor.create()
 
     @Before
     fun setUp() {
         Logger.setIsDebug(false)
         gliaCore = mockk(relaxUnitFun = true)
         configurationManager = mockk {
-            every { queueIdsObservable } returns configurationQueuesProcessor.hide()
+            every { queueIdObservable } returns configurationQueueIdProcessor.hide()
         }
         getQueuesSuccessCallbackSlot = mutableListOf()
         getQueuesErrorCallbackSlot = mutableListOf()
@@ -62,13 +66,18 @@ class QueueRepositoryTest {
 
         queueRepository = QueueRepositoryImpl(gliaCore, configurationManager, deviceMonitor)
 
-        verify(exactly = 0) { configurationManager.queueIdsObservable }
+        verify(exactly = 0) { configurationManager.queueIdObservable }
         verify(exactly = 0) { gliaCore.getQueues(any(), any()) }
         verify(exactly = 0) { gliaCore.isInitialized }
     }
 
-    private fun pushCustomQueues(queues: List<String> = emptyList()) {
-        configurationQueuesProcessor.onNext(queues)
+    @After
+    fun tearDown() {
+        unmockkStatic(Logger::class)
+    }
+
+    private fun pushIntegratorQueueId(queueId: String? = null) {
+        configurationQueueIdProcessor.onNext(Optional.ofNullable(queueId))
     }
 
     private fun createQueue(
@@ -98,7 +107,7 @@ class QueueRepositoryTest {
         verify { gliaCore.isInitialized }
         verify { gliaCore.getQueues(capture(getQueuesSuccessCallbackSlot), capture(getQueuesErrorCallbackSlot)) }
 
-        verify(exactly = 0) { configurationManager.queueIdsObservable }
+        verify(exactly = 0) { configurationManager.queueIdObservable }
     }
 
     private fun pushSiteQueues(vararg queues: CoreSdkQueue) {
@@ -111,7 +120,7 @@ class QueueRepositoryTest {
 
         queueRepository.initialize()
 
-        verify(exactly = 0) { configurationManager.queueIdsObservable }
+        verify(exactly = 0) { configurationManager.queueIdObservable }
         verify(exactly = 0) { gliaCore.getQueues(any(), any()) }
         verify { gliaCore.isInitialized }
     }
@@ -120,11 +129,11 @@ class QueueRepositoryTest {
     fun `getQueues will be called on subscription when core initialized`() {
         every { gliaCore.isInitialized } returns true
 
-        queueRepository.relevantQueueIds.test().assertNotComplete()
+        queueRepository.relevantQueueId.test().assertNotComplete()
         verify { gliaCore.isInitialized }
         verify { gliaCore.getQueues(any(), any()) }
 
-        verify(exactly = 0) { configurationManager.queueIdsObservable }
+        verify(exactly = 0) { configurationManager.queueIdObservable }
     }
 
     @Test
@@ -141,7 +150,7 @@ class QueueRepositoryTest {
         val subscriber = queueRepository.queuesState.test()
 
         verify { gliaCore.getQueues(capture(getQueuesSuccessCallbackSlot), capture(getQueuesErrorCallbackSlot)) }
-        verify(exactly = 0) { configurationManager.queueIdsObservable }
+        verify(exactly = 0) { configurationManager.queueIdObservable }
         subscriber.assertCurrentValue(QueuesState.Loading)
 
         getQueuesErrorCallbackSlot.last().invoke(exception)
@@ -155,7 +164,7 @@ class QueueRepositoryTest {
         val subscriber = queueRepository.queuesState.test()
 
         verify { gliaCore.getQueues(capture(getQueuesSuccessCallbackSlot), capture(getQueuesErrorCallbackSlot)) }
-        verify(exactly = 0) { configurationManager.queueIdsObservable }
+        verify(exactly = 0) { configurationManager.queueIdObservable }
         subscriber.assertCurrentValue(QueuesState.Loading)
 
         getQueuesErrorCallbackSlot.last().invoke(null)
@@ -171,7 +180,7 @@ class QueueRepositoryTest {
         val subscriber = queueRepository.queuesState.test()
 
         verify { gliaCore.getQueues(capture(getQueuesSuccessCallbackSlot), capture(getQueuesErrorCallbackSlot)) }
-        verify(exactly = 0) { configurationManager.queueIdsObservable }
+        verify(exactly = 0) { configurationManager.queueIdObservable }
         subscriber.assertCurrentValue(QueuesState.Loading)
 
         getQueuesErrorCallbackSlot.last().invoke(exception)
@@ -180,7 +189,7 @@ class QueueRepositoryTest {
         queueRepository.fetchQueues()
 
         pushSiteQueues(createQueue("1", false))
-        verify { configurationManager.queueIdsObservable }
+        verify { configurationManager.queueIdObservable }
     }
 
     @Test
@@ -188,7 +197,7 @@ class QueueRepositoryTest {
         initialize()
 
         pushSiteQueues(createQueue("1", false))
-        verify { configurationManager.queueIdsObservable }
+        verify { configurationManager.queueIdObservable }
 
         clearMocks(
             gliaCore,
@@ -232,165 +241,167 @@ class QueueRepositoryTest {
         initialize()
 
         pushSiteQueues()
-        pushCustomQueues(listOf("1", "2"))
-        verify { configurationManager.queueIdsObservable }
+        pushIntegratorQueueId("1")
+        verify { configurationManager.queueIdObservable }
         verify(exactly = 0) { gliaCore.subscribeToQueueStateUpdates(any(), any(), any()) }
         queueRepository.queuesState.test().assertCurrentValue(Predicate { it is QueuesState.Empty })
-        queueRepository.relevantQueueIds.test().assertValue { it.isEmpty() }
+        queueRepository.relevantQueueId.test().assertValue(Optional.empty())
     }
 
     @Test
-    fun `onQueuesReceived will fall back to Default Queues when integrator queues are empty`() {
+    fun `onQueuesReceived will select the integrator queue when it matches a site queue`() {
+        val defaultQueue = createQueue("defaultQueue", true)
+        val integratorQueueId = "integratorQueue"
+        val integratorQueue = createQueue(integratorQueueId, false)
+        initialize()
+
+        pushSiteQueues(defaultQueue, integratorQueue)
+        pushIntegratorQueueId(integratorQueueId)
+
+        queueRepository.queuesState.test()
+            .assertCurrentValue(QueuesState.Queues(listOf(integratorQueue.toWidgetsType())))
+        queueRepository.relevantQueueId.test().assertValue(Optional.of(integratorQueueId))
+        verify { gliaCore.subscribeToQueueStateUpdates(eq(integratorQueueId), any(), any()) }
+    }
+
+    @Test
+    fun `onQueuesReceived will fall back to the Default Queue when integrator queue ID is null`() {
         val defaultQueueId = "defaultQueue"
         val defaultQueue = createQueue(defaultQueueId, true)
         val nonDefaultQueue = createQueue("nonDefaultQueue", false)
         initialize()
 
         pushSiteQueues(defaultQueue, nonDefaultQueue)
-        pushCustomQueues()
+        pushIntegratorQueueId(null)
 
-        verify { configurationManager.queueIdsObservable }
+        verify { configurationManager.queueIdObservable }
 
         queueRepository.queuesState.test()
             .assertCurrentValue(QueuesState.Queues(listOf(defaultQueue.toWidgetsType())))
 
-        queueRepository.relevantQueueIds.test().assertValue(listOf(defaultQueue.id))
-        verify { gliaCore.subscribeToQueueStateUpdates(eq(listOf(defaultQueueId)), any(), any()) }
+        queueRepository.relevantQueueId.test().assertValue(Optional.of(defaultQueueId))
+        verify { gliaCore.subscribeToQueueStateUpdates(eq(defaultQueueId), any(), any()) }
     }
 
     @Test
-    fun `onQueuesReceived will emit Empty state when integrator queues are empty and no default queues`() {
+    fun `onQueuesReceived will emit Empty state when integrator queue ID is null and no default queues`() {
         val nonDefaultQueue = createQueue("nonDefaultQueue", false)
         initialize()
 
         pushSiteQueues(nonDefaultQueue)
-        pushCustomQueues()
+        pushIntegratorQueueId(null)
 
-        verify { configurationManager.queueIdsObservable }
+        verify { configurationManager.queueIdObservable }
 
         queueRepository.queuesState.test().assertCurrentValue(QueuesState.Empty)
-        queueRepository.relevantQueueIds.test().assertValue { it.isEmpty() }
-        verify(exactly = 0) { gliaCore.subscribeToQueueStateUpdates(any(), any(), any()) }
+        queueRepository.relevantQueueId.test().assertValue(Optional.empty())
+        verify(exactly = 0) { gliaCore.subscribeToQueueStateUpdates(any<String>(), any(), any()) }
     }
 
     @Test
-    fun `onQueuesReceived will fall back to Default Queues when no matched queues`() {
+    fun `onQueuesReceived will fall back to the Default Queue when integrator queue ID is unknown`() {
         val defaultQueueId = "defaultQueue"
         val defaultQueue = createQueue(defaultQueueId, true)
         val nonDefaultQueue = createQueue("nonDefaultQueue", false)
         initialize()
 
         pushSiteQueues(defaultQueue, nonDefaultQueue)
-        pushCustomQueues(listOf("1"))
+        pushIntegratorQueueId("1")
 
-        verify { configurationManager.queueIdsObservable }
+        verify { configurationManager.queueIdObservable }
 
         queueRepository.queuesState.test()
             .assertCurrentValue(QueuesState.Queues(listOf(defaultQueue.toWidgetsType())))
-        queueRepository.relevantQueueIds.test().assertValue(listOf(defaultQueue.id))
-        verify { gliaCore.subscribeToQueueStateUpdates(eq(listOf(defaultQueueId)), any(), any()) }
+        queueRepository.relevantQueueId.test().assertValue(Optional.of(defaultQueueId))
+        verify { gliaCore.subscribeToQueueStateUpdates(eq(defaultQueueId), any(), any()) }
     }
 
     @Test
-    fun `onQueuesReceived will emit Empty state when no matched and default queues`() {
+    fun `onQueuesReceived will emit Empty state when integrator queue ID is unknown and no default queues`() {
         val nonDefaultQueue = createQueue("nonDefaultQueue", false)
         initialize()
 
         pushSiteQueues(nonDefaultQueue)
-        pushCustomQueues(listOf("1"))
+        pushIntegratorQueueId("1")
 
-        verify { configurationManager.queueIdsObservable }
+        verify { configurationManager.queueIdObservable }
 
         queueRepository.queuesState.test().assertCurrentValue(QueuesState.Empty)
-        queueRepository.relevantQueueIds.test().assertValue { it.isEmpty() }
-        verify(exactly = 0) { gliaCore.subscribeToQueueStateUpdates(any(), any(), any()) }
+        queueRepository.relevantQueueId.test().assertValue(Optional.empty())
+        verify(exactly = 0) { gliaCore.subscribeToQueueStateUpdates(any<String>(), any(), any()) }
     }
 
     @Test
-    fun `onQueuesReceived will emit matched Queues`() {
-        val defaultQueueId = "defaultQueue"
-        val defaultQueue = createQueue(defaultQueueId, true)
-        val nonDefaultQueueId = "nonDefaultQueue"
-        val nonDefaultQueue = createQueue(nonDefaultQueueId, false)
+    fun `onQueuesReceived will pick the Default Queue with the lowest ID and warn when there are several`() {
+        mockkStatic(Logger::class)
+        val higherDefaultQueue = createQueue("b-default", true)
+        val lowestDefaultQueue = createQueue("a-default", true)
+        val nonDefaultQueue = createQueue("0-nonDefault", false)
         initialize()
 
-        pushSiteQueues(defaultQueue, nonDefaultQueue)
-        pushCustomQueues(listOf(defaultQueue.id, nonDefaultQueue.id))
-
-        verify { configurationManager.queueIdsObservable }
+        pushSiteQueues(higherDefaultQueue, nonDefaultQueue, lowestDefaultQueue)
+        pushIntegratorQueueId(null)
 
         queueRepository.queuesState.test()
-            .assertCurrentValue(QueuesState.Queues(listOf(defaultQueue.toWidgetsType(), nonDefaultQueue.toWidgetsType())))
-        queueRepository.relevantQueueIds.test()
-            .assertValue(listOf(defaultQueue.id, nonDefaultQueue.id))
-        verify {
-            gliaCore.subscribeToQueueStateUpdates(
-                eq(
-                    listOf(
-                        defaultQueueId,
-                        nonDefaultQueueId
-                    )
-                ), any(), any()
-            )
-        }
+            .assertCurrentValue(QueuesState.Queues(listOf(lowestDefaultQueue.toWidgetsType())))
+        queueRepository.relevantQueueId.test().assertValue(Optional.of("a-default"))
+        verify { gliaCore.subscribeToQueueStateUpdates(eq("a-default"), any(), any()) }
+        verify(exactly = 1) { Logger.w(any(), match<String> { it.contains("default queues") }) }
     }
 
     @Test
-    fun `updateQueues updates proper queue when it receives`() {
+    fun `onQueuesReceived will not warn when there is a single Default Queue`() {
+        mockkStatic(Logger::class)
+        initialize()
+
+        pushSiteQueues(createQueue("defaultQueue", true), createQueue("nonDefaultQueue", false))
+        pushIntegratorQueueId(null)
+
+        verify(exactly = 0) { Logger.w(any(), any<String>()) }
+    }
+
+    @Test
+    fun `updateQueues updates the selected queue when it receives an update`() {
         val defaultQueueId = "defaultQueue"
         val defaultQueue = createQueue(defaultQueueId, true)
-        val nonDefaultQueueId = "nonDefaultQueue"
-        val nonDefaultQueue = createQueue(nonDefaultQueueId, false)
+        val nonDefaultQueue = createQueue("nonDefaultQueue", false)
         initialize()
 
         pushSiteQueues(defaultQueue, nonDefaultQueue)
-        pushCustomQueues(listOf(defaultQueue.id, nonDefaultQueue.id))
-
-        verify { configurationManager.queueIdsObservable }
+        pushIntegratorQueueId(defaultQueueId)
 
         queueRepository.queuesState.test()
-            .assertCurrentValue(QueuesState.Queues(listOf(defaultQueue.toWidgetsType(), nonDefaultQueue.toWidgetsType())))
-        queueRepository.relevantQueueIds.test()
-            .assertValue(listOf(defaultQueue.id, nonDefaultQueue.id))
+            .assertCurrentValue(QueuesState.Queues(listOf(defaultQueue.toWidgetsType())))
 
         verify {
             gliaCore.subscribeToQueueStateUpdates(
-                eq(listOf(defaultQueueId, nonDefaultQueueId)),
+                eq(defaultQueueId),
                 any(),
                 capture(subscribeToQueueUpdatesCallbackSlot)
             )
         }
 
-        val outDatedQueue = createQueue(nonDefaultQueue.id, null, "outdatedQueue", System.currentTimeMillis() - 10000)
+        val outDatedQueue = createQueue(defaultQueueId, null, "outdatedQueue", System.currentTimeMillis() - 10000)
         subscribeToQueueUpdatesCallbackSlot.captured.accept(outDatedQueue)
 
-        verify(atMost = 1) {
-            gliaCore.subscribeToQueueStateUpdates(
-                eq(listOf(defaultQueueId, nonDefaultQueueId)), any(), any()
-            )
-        }
+        queueRepository.queuesState.test()
+            .assertCurrentValue(QueuesState.Queues(listOf(defaultQueue.toWidgetsType())))
+
+        val updateForOtherQueue = createQueue(nonDefaultQueue.id, null, "otherQueue")
+        subscribeToQueueUpdatesCallbackSlot.captured.accept(updateForOtherQueue)
 
         queueRepository.queuesState.test()
-            .assertCurrentValue(QueuesState.Queues(listOf(defaultQueue.toWidgetsType(), nonDefaultQueue.toWidgetsType())))
-        queueRepository.relevantQueueIds.test()
-            .assertValue(listOf(defaultQueue.id, nonDefaultQueue.id))
+            .assertCurrentValue(QueuesState.Queues(listOf(defaultQueue.toWidgetsType())))
 
         val updatedQueueName = "updatedDefaultQueueName"
-        val updatedDefaultQueue = createQueue(defaultQueue.id, null, updatedQueueName)
+        val updatedDefaultQueue = createQueue(defaultQueueId, null, updatedQueueName)
 
         subscribeToQueueUpdatesCallbackSlot.captured.accept(updatedDefaultQueue)
 
         queueRepository.queuesState.test()
-            .assertCurrentValue(
-                QueuesState.Queues(
-                    listOf(
-                        updatedDefaultQueue.toWidgetsType().copy(isDefault = true),
-                        nonDefaultQueue.toWidgetsType()
-                    )
-                )
-            )
-        queueRepository.relevantQueueIds.test()
-            .assertValue(listOf(defaultQueue.id, nonDefaultQueue.id))
+            .assertCurrentValue(QueuesState.Queues(listOf(updatedDefaultQueue.toWidgetsType().copy(isDefault = true))))
+        queueRepository.relevantQueueId.test().assertValue(Optional.of(defaultQueueId))
+        verify(exactly = 1) { gliaCore.subscribeToQueueStateUpdates(any<String>(), any(), any()) }
     }
 
 }

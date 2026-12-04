@@ -1,9 +1,18 @@
 package com.glia.widgets.call
 
+import com.glia.androidsdk.Operator
+import com.glia.androidsdk.comms.Audio
+import com.glia.androidsdk.comms.Media
+import com.glia.androidsdk.comms.MediaState
+import com.glia.androidsdk.comms.Video
 import com.glia.widgets.call.domain.HandleCallPermissionsUseCase
 import com.glia.widgets.chat.domain.DecideOnQueueingUseCase
 import com.glia.widgets.chat.domain.UpdateFromCallScreenUseCase
+import com.glia.widgets.engagement.EngagementUpdateState
+import com.glia.widgets.engagement.MediaType
+import com.glia.widgets.engagement.State
 import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCase
+import com.glia.widgets.engagement.domain.CallDurationUseCase
 import com.glia.widgets.engagement.domain.EndEngagementUseCase
 import com.glia.widgets.engagement.domain.EngagementStateUseCase
 import com.glia.widgets.engagement.domain.EnqueueForEngagementUseCase
@@ -18,6 +27,7 @@ import com.glia.widgets.engagement.domain.ToggleVisitorVideoMediaStateUseCase
 import com.glia.widgets.engagement.domain.VisitorMediaUseCase
 import com.glia.widgets.helper.DeviceMonitor
 import com.glia.widgets.helper.Logger
+import com.glia.widgets.helper.Data
 import com.glia.widgets.helper.TimeCounter
 import com.glia.widgets.internal.audio.domain.TurnSpeakerphoneUseCase
 import com.glia.widgets.internal.dialog.DialogContract
@@ -25,32 +35,44 @@ import com.glia.widgets.internal.dialog.domain.ConfirmationDialogLinksUseCase
 import com.glia.widgets.internal.dialog.domain.IsShowOverlayPermissionRequestDialogUseCase
 import com.glia.widgets.internal.engagement.domain.ConfirmationDialogUseCase
 import com.glia.widgets.internal.engagement.domain.ShouldShowMediaEngagementViewUseCase
-import com.glia.widgets.internal.notification.domain.CallNotificationUseCase
 import com.glia.widgets.view.MessagesNotSeenHandler
 import com.glia.widgets.view.MinimizeHandler
 import com.glia.widgets.webbrowser.domain.GetUrlFromLinkUseCase
 import io.reactivex.rxjava3.android.plugins.RxAndroidPlugins
 import io.reactivex.rxjava3.core.Flowable
+import io.reactivex.rxjava3.plugins.RxJavaPlugins
+import io.reactivex.rxjava3.processors.PublishProcessor
 import io.reactivex.rxjava3.schedulers.Schedulers
+import io.reactivex.rxjava3.schedulers.TestScheduler
 import junit.framework.TestCase.assertEquals
+import junit.framework.TestCase.assertFalse
 import junit.framework.TestCase.assertNull
+import junit.framework.TestCase.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.Optional
+import java.util.concurrent.TimeUnit
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.robolectric.RobolectricTestRunner
 
+// Robolectric: the call screen formats the call time with android.text.format.DateUtils.
+@RunWith(RobolectricTestRunner::class)
 class CallControllerTest {
-    private lateinit var callTimer: TimeCounter
     private lateinit var inactivityTimeCounter: TimeCounter
     private lateinit var connectingTimerCounter: TimeCounter
     private lateinit var minimizeHandler: MinimizeHandler
     private lateinit var dialogController: DialogContract.Controller
     private lateinit var messagesNotSeenHandler: MessagesNotSeenHandler
-    private lateinit var callNotificationUseCase: CallNotificationUseCase
     private lateinit var endEngagementUseCase: EndEngagementUseCase
     private lateinit var shouldShowMediaEngagementViewUseCase: ShouldShowMediaEngagementViewUseCase
     private lateinit var isShowOverlayPermissionRequestDialogUseCase: IsShowOverlayPermissionRequestDialogUseCase
@@ -74,6 +96,14 @@ class CallControllerTest {
     private lateinit var getUrlFromLinkUseCase: GetUrlFromLinkUseCase
     private lateinit var deviceMonitor: DeviceMonitor
     private lateinit var isMediaQualityPoorUseCase: IsMediaQualityPoorUseCase
+    private val isMediaQualityPoor: PublishProcessor<Boolean> = PublishProcessor.create()
+    private val engagementState: PublishProcessor<State> = PublishProcessor.create()
+    private val operatorMedia: PublishProcessor<MediaState> = PublishProcessor.create()
+    private val callDuration: PublishProcessor<Data<String>> = PublishProcessor.create()
+    private val callDurationUseCase: CallDurationUseCase = mock { on { invoke() } doReturn callDuration }
+
+    // Drives the media state debounce in the controller.
+    private val computationScheduler: TestScheduler = TestScheduler()
 
     private lateinit var callView: CallContract.View
 
@@ -83,13 +113,13 @@ class CallControllerTest {
     fun setUp() {
         Logger.setIsDebug(false)
         RxAndroidPlugins.setInitMainThreadSchedulerHandler { Schedulers.trampoline() }
-        callTimer = mock()
+        RxAndroidPlugins.setMainThreadSchedulerHandler { Schedulers.trampoline() }
+        RxJavaPlugins.setComputationSchedulerHandler { computationScheduler }
         inactivityTimeCounter = mock()
         connectingTimerCounter = mock()
         minimizeHandler = mock()
         dialogController = mock()
         messagesNotSeenHandler = mock()
-        callNotificationUseCase = mock()
         endEngagementUseCase = mock()
         shouldShowMediaEngagementViewUseCase = mock()
         isShowOverlayPermissionRequestDialogUseCase = mock()
@@ -100,10 +130,10 @@ class CallControllerTest {
         confirmationDialogLinksUseCase = mock()
         handleCallPermissionsUseCase = mock()
         engagementStateUseCase = mock {
-            on { invoke() } doReturn Flowable.empty()
+            on { invoke() } doReturn engagementState
         }
         operatorMediaUseCase = mock {
-            on { invoke() } doReturn Flowable.empty()
+            on { invoke() } doReturn operatorMedia
         }
         acceptMediaUpgradeOfferUseCase = mock {
             on { result } doReturn Flowable.empty()
@@ -126,19 +156,17 @@ class CallControllerTest {
         getUrlFromLinkUseCase = mock()
         deviceMonitor = mock()
         isMediaQualityPoorUseCase = mock {
-            on { invoke() } doReturn Flowable.empty()
+            on { invoke() } doReturn isMediaQualityPoor
         }
 
         callView = mock()
 
         callController = CallController(
-            callTimer = callTimer,
             inactivityTimeCounter = inactivityTimeCounter,
             connectingTimerCounter = connectingTimerCounter,
             minimizeHandler = minimizeHandler,
             dialogController = dialogController,
             messagesNotSeenHandler = messagesNotSeenHandler,
-            callNotificationUseCase = callNotificationUseCase,
             endEngagementUseCase = endEngagementUseCase,
             shouldShowMediaEngagementViewUseCase = shouldShowMediaEngagementViewUseCase,
             isShowOverlayPermissionRequestDialogUseCase = isShowOverlayPermissionRequestDialogUseCase,
@@ -150,6 +178,7 @@ class CallControllerTest {
             handleCallPermissionsUseCase = handleCallPermissionsUseCase,
             engagementStateUseCase = engagementStateUseCase,
             operatorMediaUseCase = operatorMediaUseCase,
+            callDurationUseCase = callDurationUseCase,
             acceptMediaUpgradeOfferUseCase = acceptMediaUpgradeOfferUseCase,
             visitorMediaUseCase = visitorMediaUseCase,
             toggleVisitorAudioMediaStateUseCase = toggleVisitorAudioMediaStateUseCase,
@@ -168,6 +197,7 @@ class CallControllerTest {
     @After
     fun tearDown() {
         RxAndroidPlugins.reset()
+        RxJavaPlugins.reset()
     }
 
     @Test
@@ -194,7 +224,6 @@ class CallControllerTest {
 
         callController.onDestroy(true)
 
-        verify(callTimer, never()).clear()
         verify(inactivityTimeCounter, never()).clear()
         verify(connectingTimerCounter, never()).clear()
         verify(minimizeHandler, never()).clear()
@@ -208,7 +237,6 @@ class CallControllerTest {
 
         verify(callView).destroyView()
         assertNull(callController.getView())
-        verify(callTimer).clear()
         verify(inactivityTimeCounter).clear()
         verify(connectingTimerCounter).clear()
         verify(minimizeHandler).clear()
@@ -222,5 +250,202 @@ class CallControllerTest {
         callController.setView(newView)
 
         assertEquals(newView, callController.getView())
+    }
+
+    @Test
+    fun `the view gets every media quality change`() {
+        callController.setView(callView)
+
+        isMediaQualityPoor.onNext(true)
+        isMediaQualityPoor.onNext(false)
+
+        val states = argumentCaptor<CallState>()
+        verify(callView, times(3)).emitState(states.capture())
+        assertEquals(listOf(false, true, false), states.allValues.map { it.isMediaQualityPoor })
+    }
+
+    @Test
+    fun `a queue cancel from outside the screen closes it without ending the engagement again`() {
+        callController.setView(callView)
+
+        engagementState.onNext(State.QueueingCanceled)
+
+        verify(callView).closeAfterQueueLeft()
+        verify(endEngagementUseCase, never()).invoke()
+    }
+
+    @Test
+    fun `the exit queue dialog leaves the queue once`() {
+        // The repository reports the cancel while the use case is still running.
+        whenever(endEngagementUseCase.invoke()).then { engagementState.onNext(State.QueueingCanceled) }
+        callController.setView(callView)
+
+        callController.endEngagementDialogYesClicked()
+
+        verify(endEngagementUseCase, times(1)).invoke()
+        verify(callView, times(1)).closeAfterQueueLeft()
+        verify(dialogController).dismissDialogs()
+    }
+
+    @Test
+    fun `an operator who connects before any media shows connecting, not the video call`() {
+        callController.setView(callView)
+        startQueuedCall(MediaType.AUDIO)
+
+        connectOperator()
+
+        val states = emittedStates()
+        assertFalse(states.any { it.isVideoCall })
+        assertEquals(operatorIsConnecting(), states.last().callStatus)
+    }
+
+    @Test
+    fun `an operator who connects before any media shows connecting when no media type was requested`() {
+        callController.setView(callView)
+        startQueuedCall(null)
+
+        connectOperator()
+
+        val states = emittedStates()
+        assertFalse(states.any { it.isVideoCall })
+        assertEquals(operatorIsConnecting(), states.last().callStatus)
+    }
+
+    @Test
+    fun `an audio call stays an audio call when the operator connects again or the engagement updates`() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(MediaType.AUDIO)
+        connectOperator()
+        emitOperatorMedia(audio = playingAudio(), video = null)
+
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.OperatorConnected(operator)))
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Ongoing(operator)))
+
+        val states = emittedStates()
+        assertFalse(states.any { it.isVideoCall })
+        assertTrue(states.last().isAudioCall)
+    }
+
+    @Test
+    fun `a video call stays a video call when the operator connects again or the engagement updates`() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(MediaType.VIDEO)
+        connectOperator()
+        emitOperatorMedia(audio = playingAudio(), video = mock<Video>())
+
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.OperatorConnected(operator)))
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Ongoing(operator)))
+
+        val states = emittedStates()
+        assertFalse(states.any { it.isAudioCall })
+        assertTrue(states.last().isVideoCall)
+    }
+
+    private val operatorPicture: Operator.Picture = mock { on { url } doReturn Optional.of("https://example.com/ann.png") }
+    private val operator: Operator = mock {
+        on { name } doReturn "Ann Operator"
+        on { picture } doReturn operatorPicture
+    }
+
+    private fun operatorIsConnecting(): CallStatus = CallStatus.EngagementOngoingOperatorIsConnecting(
+        formattedOperatorName = "Ann",
+        time = "0",
+        operatorProfileImageUrl = "https://example.com/ann.png",
+        visitorMediaState = null
+    )
+
+    // upgradeToCall skips the permission check, which needs an Activity.
+    private fun startQueuedCall(mediaType: MediaType?) {
+        callController.startCall(mediaType, upgradeToCall = true)
+    }
+
+    private fun connectOperator() {
+        engagementState.onNext(State.EngagementStarted(isCallVisualizer = false))
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.OperatorConnected(operator)))
+    }
+
+    private fun emitOperatorMedia(audio: Audio?, video: Video?) {
+        operatorMedia.onNext(object : MediaState {
+            override fun getAudio(): Audio? = audio
+            override fun getVideo(): Video? = video
+        })
+        computationScheduler.advanceTimeBy(200, TimeUnit.MILLISECONDS)
+    }
+
+    private fun playingAudio(): Audio = mock { on { status } doReturn Media.Status.PLAYING }
+
+    private fun emittedStates(): List<CallState> = argumentCaptor<CallState>().also {
+        verify(callView, atLeastOnce()).emitState(it.capture())
+    }.allValues
+
+    @Test
+    fun `the call screen shows the call duration once the call runs`() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(null)
+        connectOperator()
+        emitOperatorMedia(audio = playingAudio(), video = null)
+
+        callDuration.onNext(Data.Value("00:39"))
+
+        assertEquals("00:39", emittedStates().last().callStatus.time)
+    }
+
+    @Test
+    fun `the call screen ignores the call duration before the operator's media arrives`() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(MediaType.AUDIO)
+        connectOperator()
+
+        callDuration.onNext(Data.Value("00:39"))
+
+        assertTrue(emittedStates().none { it.callStatus.time == "00:39" })
+    }
+
+    @Test
+    fun `an audio call that is already running starts its timer from the call duration`() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(MediaType.AUDIO)
+        connectOperator()
+        callDuration.onNext(Data.Value("00:30"))
+
+        emitOperatorMedia(audio = playingAudio(), video = null)
+
+        val states = emittedStates()
+        assertEquals("00:30", states.first { it.callStatus is CallStatus.EngagementOngoingAudioCallStarted }.callStatus.time)
+        assertTrue(states.none { it.callStatus.time == "00:00" })
+    }
+
+    @Test
+    fun `a video call that is already running starts its timer from the call duration`() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(MediaType.VIDEO)
+        connectOperator()
+        callDuration.onNext(Data.Value("00:30"))
+
+        emitOperatorMedia(audio = playingAudio(), video = mock<Video>())
+
+        val states = emittedStates()
+        assertEquals("00:30", states.first { it.callStatus is CallStatus.EngagementOngoingVideoCallStarted }.callStatus.time)
+        assertTrue(states.none { it.callStatus.time == "00:00" })
+    }
+
+    @Test
+    fun `a new call starts its timer at zero after the previous call ended`() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(MediaType.AUDIO)
+        connectOperator()
+        callDuration.onNext(Data.Value("00:30"))
+        callDuration.onNext(Data.Empty)
+
+        emitOperatorMedia(audio = playingAudio(), video = null)
+
+        assertEquals("00:00", emittedStates().first { it.callStatus is CallStatus.EngagementOngoingAudioCallStarted }.callStatus.time)
     }
 }

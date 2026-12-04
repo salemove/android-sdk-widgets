@@ -7,7 +7,7 @@
 ```
 Integrator App
   -> GliaWidgets.init(GliaWidgetsConfig, OnComplete, OnError) -> Dependencies.onSdkInit()
-  -> GliaWidgets.getEngagementLauncher(queueIds)
+  -> GliaWidgets.getEngagementLauncher(queueId)
 EngagementLauncher -> ActivityLauncherImpl -> ChatActivity | CallActivity | MessageCenterActivity | ...
 Activities inflate Views (ChatView, CallView, ...) which self-wire Controllers via Dependencies.controllerFactory
 Controllers -> UseCases (operator fun invoke()) -> EngagementRepository (BehaviorProcessor<State>)
@@ -50,6 +50,7 @@ data flow through the Core SDK. The Glia libraries it embeds:
 | Theme / styling | `view/unifiedui/` → see [unifiedui/CLAUDE.md](widgetssdk/src/main/java/com/glia/widgets/view/unifiedui/CLAUDE.md) |
 | Snapshot (UI) tests | `widgetssdk/src/testSnapshot/` → see [testSnapshot/CLAUDE.md](widgetssdk/src/testSnapshot/CLAUDE.md) |
 | Version, dependency pins | `gradle/libs.versions.toml`, root `build.gradle` |
+| Integrator minimum requirements | `integrator-compat/`, `scripts/integrator-requirements.gradle` → see [integrator-requirements skill](.claude/skills/integrator-requirements/SKILL.md) |
 | Push notifications | `fcm/`, `push/` |
 | Custom lint rules | `lint_checker/` |
 | Release / version scripts | `scripts/` |
@@ -58,7 +59,7 @@ data flow through the Core SDK. The Glia libraries it embeds:
 
 1. **Snapshot build type cannot use composite-build Core substitution.** Debug and release use `includeBuild` to substitute Core SDK; the `snapshot` build type cannot. Run `./gradlew widgetssdk:publishCoreSdkToLocalMaven` first, then snapshot tasks. Mixing these causes silent resolution failures.
 
-2. **ContentProvider auto-init makes manual init redundant.** `InitializationProvider` runs `Dependencies.onAppCreate()` before `Application.onCreate()`. The deprecated `GliaWidgets.onAppCreate()` still contains real work — calling it from integrator code re-invokes initialization and risks double-init. Do not call it.
+2. **There is no manual app-create entry point.** `InitializationProvider` runs `Dependencies.onAppCreate()` before `Application.onCreate()`, so integrators call nothing at app startup — they only call `GliaWidgets.init(config, onComplete, onError)`. The deprecated `GliaWidgets.onAppCreate()` façade was removed in MOB-5542; do not reintroduce a public wrapper for it.
 
 3. **`ChatController` and `CallController` are retained across Activity recreation by design.** `ControllerFactory` holds `retainedChatController` and `retainedCallController`. This is intentional — there is no ViewModel. The no-arg `onDestroy()` override throws `RuntimeException("no op")`; always call `onDestroy(retain: Boolean)` so the factory can decide whether to clear or keep the controller instance.
 
@@ -77,6 +78,7 @@ data flow through the Core SDK. The Glia libraries it embeds:
 - Always declare explicit return types on Kotlin functions and class/file-level variables; local variables may use inference.
 - Always add or update unit tests for every changed layer; always run `recordSnapshots` + `verifySnapshots` for any UI change.
 - MockK and Mockito-Kotlin coexist in the test suite intentionally — do not migrate one to the other.
+- After changing any dependency version (`gradle/libs.versions.toml`, Core or Telemetry in `version.properties`), run `./gradlew :widgetssdk:checkIntegratorRequirements` and report the result, then offer `integrator-compat/run.sh` and state in the final summary whether it ran (skill `integrator-requirements`). Never skip the check silently. Never raise `integrator-compat/minimums.properties` without flagging it as a public requirement change.
 
 ## Directory Map
 

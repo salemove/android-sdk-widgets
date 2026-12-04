@@ -2,6 +2,9 @@ package com.glia.widgets.chat.controller
 
 import android.net.Uri
 import com.glia.androidsdk.Engagement
+import com.glia.androidsdk.Operator
+import com.glia.androidsdk.comms.Audio
+import com.glia.androidsdk.comms.MediaState
 import com.glia.androidsdk.chat.SingleChoiceAttachment
 import com.glia.widgets.chat.ChatContract
 import com.glia.widgets.chat.ChatManager
@@ -21,7 +24,10 @@ import com.glia.widgets.chat.model.ChatInputMode
 import com.glia.widgets.chat.model.ChatState
 import com.glia.widgets.chat.model.Gva
 import com.glia.widgets.chat.model.GvaButton
+import com.glia.widgets.engagement.EngagementUpdateState
+import com.glia.widgets.engagement.State
 import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCase
+import com.glia.widgets.engagement.domain.CallDurationUseCase
 import com.glia.widgets.engagement.domain.DeclineMediaUpgradeOfferUseCase
 import com.glia.widgets.engagement.domain.EndEngagementUseCase
 import com.glia.widgets.engagement.domain.EngagementStateUseCase
@@ -34,10 +40,10 @@ import com.glia.widgets.engagement.domain.ReleaseResourcesUseCase
 import com.glia.widgets.entrywidget.EntryWidgetContract
 import com.glia.widgets.filepreview.domain.usecase.DownloadFileUseCase
 import com.glia.widgets.filepreview.domain.usecase.IsFileReadyForPreviewUseCase
+import com.glia.widgets.helper.Data
 import com.glia.widgets.helper.DeviceMonitor
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.NetworkState
-import com.glia.widgets.helper.TimeCounter
 import com.glia.widgets.internal.dialog.DialogContract
 import com.glia.widgets.internal.dialog.domain.ConfirmationDialogLinksUseCase
 import com.glia.widgets.internal.dialog.domain.IsShowOverlayPermissionRequestDialogUseCase
@@ -50,12 +56,12 @@ import com.glia.widgets.internal.fileupload.domain.FileUploadLimitNotExceededObs
 import com.glia.widgets.internal.fileupload.domain.GetFileAttachmentsUseCase
 import com.glia.widgets.internal.fileupload.domain.RemoveFileAttachmentUseCase
 import com.glia.widgets.internal.fileupload.domain.SupportedUploadFileTypesUseCase
-import com.glia.widgets.internal.notification.domain.CallNotificationUseCase
 import com.glia.widgets.internal.permissions.domain.RequestNotificationPermissionIfPushNotificationsSetUpUseCase
 import com.glia.widgets.internal.permissions.domain.WithCameraPermissionUseCase
 import com.glia.widgets.internal.permissions.domain.WithReadWritePermissionsUseCase
 import com.glia.widgets.internal.secureconversations.domain.HasOngoingSecureConversationUseCase
 import com.glia.widgets.internal.secureconversations.domain.IsMessagingAvailableUseCase
+import com.glia.widgets.internal.secureconversations.domain.IsSecureConversationFileUploadAvailableUseCase
 import com.glia.widgets.internal.secureconversations.domain.ManageSecureMessagingStatusUseCase
 import com.glia.widgets.internal.secureconversations.domain.SecureConversationTopBannerVisibilityUseCase
 import com.glia.widgets.internal.secureconversations.domain.SetLeaveSecureConversationDialogVisibleUseCase
@@ -68,6 +74,7 @@ import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.subjects.SingleSubject
 import io.reactivex.rxjava3.processors.BehaviorProcessor
+import io.reactivex.rxjava3.processors.PublishProcessor
 import io.reactivex.rxjava3.schedulers.Schedulers
 import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertFalse
@@ -92,11 +99,9 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
 class ChatControllerTest {
-    private lateinit var callTimer: TimeCounter
     private lateinit var minimizeHandler: MinimizeHandler
     private lateinit var dialogController: DialogContract.Controller
     private lateinit var messagesNotSeenHandler: MessagesNotSeenHandler
-    private lateinit var callNotificationUseCase: CallNotificationUseCase
     private lateinit var sendMessagePreviewUseCase: GliaSendMessagePreviewUseCase
     private lateinit var sendMessageUseCase: GliaSendMessageUseCase
     private lateinit var addFileToAttachmentAndUploadUseCase: AddFileToAttachmentAndUploadUseCase
@@ -141,6 +146,7 @@ class ChatControllerTest {
 
     private lateinit var chatView: ChatContract.View
     private lateinit var isMessagingAvailableUseCase: IsMessagingAvailableUseCase
+    private lateinit var isSecureConversationFileUploadAvailableUseCase: IsSecureConversationFileUploadAvailableUseCase
 
     private lateinit var manageSecureMessagingStatusUseCase: ManageSecureMessagingStatusUseCase
     private lateinit var shouldShowTopBannerVisibilityUseCase: SecureConversationTopBannerVisibilityUseCase
@@ -150,17 +156,20 @@ class ChatControllerTest {
     private lateinit var deviceMonitor: DeviceMonitor
 
     private lateinit var networkStateProcessor: BehaviorProcessor<NetworkState>
+    private val engagementState: PublishProcessor<State> = PublishProcessor.create()
+    private val operatorMedia: PublishProcessor<MediaState> = PublishProcessor.create()
+    private val callDuration: PublishProcessor<Data<String>> = PublishProcessor.create()
+    private val callDurationUseCase: CallDurationUseCase = mock { on { invoke() } doReturn callDuration }
 
     @Before
     fun setUp() {
         Logger.setIsDebug(false)
         RxAndroidPlugins.setInitMainThreadSchedulerHandler { Schedulers.trampoline() }
+        RxAndroidPlugins.setMainThreadSchedulerHandler { Schedulers.trampoline() }
         networkStateProcessor = BehaviorProcessor.createDefault(NetworkState.CONNECTED)
-        callTimer = mock()
         minimizeHandler = mock()
         dialogController = mock()
         messagesNotSeenHandler = mock()
-        callNotificationUseCase = mock()
         sendMessagePreviewUseCase = mock()
         sendMessageUseCase = mock()
         addFileToAttachmentAndUploadUseCase = mock()
@@ -188,10 +197,10 @@ class ChatControllerTest {
         endEngagementUseCase = mock()
         isCurrentEngagementCallVisualizerUseCase = mock()
         engagementStateUseCase = mock {
-            on { invoke() } doReturn Flowable.empty()
+            on { invoke() } doReturn engagementState
         }
         operatorMediaUseCase = mock {
-            on { invoke() } doReturn Flowable.empty()
+            on { invoke() } doReturn operatorMedia
         }
         acceptMediaUpgradeOfferUseCase = mock {
             on { result } doReturn Flowable.empty()
@@ -213,6 +222,9 @@ class ChatControllerTest {
         releaseResourcesUseCase = mock()
         getUrlFromLinkUseCase = mock()
         isMessagingAvailableUseCase = mock()
+        isSecureConversationFileUploadAvailableUseCase = mock {
+            on { invoke() } doReturn Flowable.just(true)
+        }
         manageSecureMessagingStatusUseCase = mock()
         shouldShowTopBannerVisibilityUseCase = mock {
             on { invoke() } doReturn Flowable.empty()
@@ -225,11 +237,9 @@ class ChatControllerTest {
         }
 
         chatController = ChatController(
-            callTimer = callTimer,
             minimizeHandler = minimizeHandler,
             dialogController = dialogController,
             messagesNotSeenHandler = messagesNotSeenHandler,
-            callNotificationUseCase = callNotificationUseCase,
             sendMessagePreviewUseCase = sendMessagePreviewUseCase,
             sendMessageUseCase = sendMessageUseCase,
             addFileToAttachmentAndUploadUseCase = addFileToAttachmentAndUploadUseCase,
@@ -255,6 +265,7 @@ class ChatControllerTest {
             isCurrentEngagementCallVisualizerUseCase = isCurrentEngagementCallVisualizerUseCase,
             engagementStateUseCase = engagementStateUseCase,
             operatorMediaUseCase = operatorMediaUseCase,
+            callDurationUseCase = callDurationUseCase,
             acceptMediaUpgradeOfferUseCase = acceptMediaUpgradeOfferUseCase,
             isQueueingOrLiveEngagementUseCase = isQueueingOrLiveEngagementUseCase,
             enqueueForEngagementUseCase = enqueueForEngagementUseCase,
@@ -268,6 +279,7 @@ class ChatControllerTest {
             releaseResourcesUseCase = releaseResourcesUseCase,
             getUrlFromLinkUseCase = getUrlFromLinkUseCase,
             isMessagingAvailableUseCase = isMessagingAvailableUseCase,
+            isSecureConversationFileUploadAvailableUseCase = isSecureConversationFileUploadAvailableUseCase,
             manageSecureMessagingStatusUseCase = manageSecureMessagingStatusUseCase,
             shouldShowTopBannerUseCase = shouldShowTopBannerVisibilityUseCase,
             setLeaveSecureConversationDialogVisibleUseCase = setLeaveSecureConversationDialogVisibleUseCase,
@@ -522,6 +534,22 @@ class ChatControllerTest {
         verify(chatView, times(2)).emitState(stateKArgumentCaptor.capture())
 
         assertFalse(stateKArgumentCaptor.lastValue.isAttachmentButtonEnabled)
+    }
+
+    @Test
+    fun `initChat disables the attachment button when core cannot upload secure conversation files yet`() {
+        whenever(chatManager.initialize(any(), any(), any())) doReturn Flowable.empty()
+        whenever(isMessagingAvailableUseCase()) doReturn Flowable.just(true)
+        whenever(fileUploadLimitNotExceededObservableUseCase()) doReturn Observable.just(true)
+        whenever(isSecureConversationFileUploadAvailableUseCase()) doReturn Flowable.just(false)
+        whenever(manageSecureMessagingStatusUseCase.shouldBehaveAsSecureMessaging) doReturn true
+
+        chatController.initChat(Intention.SC_CHAT)
+        val stateKArgumentCaptor = argumentCaptor<ChatState>()
+
+        verify(isSecureConversationFileUploadAvailableUseCase).invoke()
+        verify(chatView, atLeastOnce()).emitState(stateKArgumentCaptor.capture())
+        assertTrue(stateKArgumentCaptor.allValues.none { it.isAttachmentButtonEnabled })
     }
 
     @Test
@@ -858,5 +886,167 @@ class ChatControllerTest {
 
         verify(uriToFileAttachmentUseCase).invoke(uri, LocalAttachment.Source.MEDIA_PICKER)
         verify(uriToFileAttachmentUseCase).invoke(uri, LocalAttachment.Source.FILE_BROWSER)
+    }
+
+    // --- older history -------------------------------------------------------------------
+
+    @Test
+    fun `onHistoryLoaded emits canLoadOlderHistory from chatManager`() {
+        loadHistory(hasOlderHistory = true)
+
+        val state = lastEmittedState()
+        assertTrue(state.canLoadOlderHistory)
+        assertFalse(state.isLoadingOlderHistory)
+    }
+
+    @Test
+    fun `onHistoryLoaded emits canLoadOlderHistory false when chatManager reports none`() {
+        loadHistory(hasOlderHistory = false)
+
+        assertFalse(lastEmittedState().canLoadOlderHistory)
+    }
+
+    @Test
+    fun `onLoadOlderHistoryRequested ignores request when nothing older`() {
+        loadHistory(hasOlderHistory = false)
+
+        chatController.onLoadOlderHistoryRequested()
+
+        verify(chatManager, never()).loadOlderHistory()
+    }
+
+    @Test
+    fun `onLoadOlderHistoryRequested emits loading then availability from result`() {
+        loadHistory(hasOlderHistory = true)
+        whenever(chatManager.loadOlderHistory()) doReturn Single.just(false)
+        Mockito.clearInvocations(chatView)
+
+        chatController.onLoadOlderHistoryRequested()
+
+        val captor = argumentCaptor<ChatState>()
+        verify(chatView, times(2)).emitState(captor.capture())
+        assertTrue(captor.firstValue.isLoadingOlderHistory)
+        assertFalse(captor.lastValue.isLoadingOlderHistory)
+        assertFalse(captor.lastValue.canLoadOlderHistory)
+    }
+
+    @Test
+    fun `onLoadOlderHistoryRequested ignores request while loading`() {
+        loadHistory(hasOlderHistory = true)
+        whenever(chatManager.loadOlderHistory()) doReturn Single.never()
+
+        chatController.onLoadOlderHistoryRequested()
+        chatController.onLoadOlderHistoryRequested()
+
+        verify(chatManager, times(1)).loadOlderHistory()
+    }
+
+    @Test
+    fun `onLoadOlderHistoryRequested on error stops loading and keeps availability`() {
+        loadHistory(hasOlderHistory = true)
+        whenever(chatManager.loadOlderHistory()) doReturn Single.error(RuntimeException("expired"))
+
+        chatController.onLoadOlderHistoryRequested()
+
+        val state = lastEmittedState()
+        assertFalse(state.isLoadingOlderHistory)
+        assertTrue(state.canLoadOlderHistory)
+    }
+
+    @Test
+    fun `onLoadOlderHistoryRequested on error after the key was wiped disables older history`() {
+        loadHistory(hasOlderHistory = true)
+        whenever(chatManager.loadOlderHistory()) doReturn Single.error(RuntimeException("expired"))
+        whenever(chatManager.hasOlderHistory()) doReturn false
+
+        chatController.onLoadOlderHistoryRequested()
+
+        val state = lastEmittedState()
+        assertFalse(state.isLoadingOlderHistory)
+        assertFalse(state.canLoadOlderHistory)
+    }
+
+    @Test
+    fun `ending the chat while loading older history resets chatManager and clears the older history flags`() {
+        loadHistory(hasOlderHistory = true)
+        whenever(chatManager.loadOlderHistory()) doReturn Single.never()
+        chatController.onLoadOlderHistoryRequested()
+
+        chatController.endEngagementDialogYesClicked()
+
+        verify(chatManager).reset()
+        val state = lastEmittedState()
+        assertFalse(state.isLoadingOlderHistory)
+        assertFalse(state.canLoadOlderHistory)
+    }
+
+    @Test
+    fun `onDestroy without retain resets chatManager so the older page key does not outlive the visitor`() {
+        chatController.onDestroy(false)
+
+        verify(chatManager).reset()
+    }
+
+    @Test
+    fun `onDestroy with retain keeps chatManager state`() {
+        chatController.onDestroy(true)
+
+        verify(chatManager, never()).reset()
+    }
+
+    @Test
+    fun `the call item in the chat shows the call duration`() {
+        startCallInChat()
+
+        callDuration.onNext(Data.Value("00:39"))
+
+        verify(chatManager).onChatAction(ChatManager.Action.OnMediaUpgradeTimerUpdated("00:39", false))
+    }
+
+    @Test
+    fun `the end of the call removes the call item from the chat`() {
+        startCallInChat()
+
+        callDuration.onNext(Data.Empty)
+
+        verify(chatManager).onChatAction(ChatManager.Action.OnMediaUpgradeCanceled)
+    }
+
+    @Test
+    fun `the call duration is ignored while the chat has no call item`() {
+        loadHistory(hasOlderHistory = false)
+
+        callDuration.onNext(Data.Value("00:39"))
+        callDuration.onNext(Data.Empty)
+
+        verify(chatManager, never()).onChatAction(ChatManager.Action.OnMediaUpgradeTimerUpdated("00:39", false))
+        verify(chatManager, never()).onChatAction(ChatManager.Action.OnMediaUpgradeCanceled)
+    }
+
+    private fun startCallInChat() {
+        loadHistory(hasOlderHistory = false)
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Ongoing(operator)))
+        operatorMedia.onNext(mock { on { audio } doReturn mock<Audio>() })
+    }
+
+    private val operator: Operator = mock { on { name } doReturn "Ann Operator" }
+
+    /** Opens a live chat and completes the initial history load with [hasOlderHistory] reported by Core. */
+    private fun loadHistory(hasOlderHistory: Boolean) {
+        val historyLoadedCaptor = argumentCaptor<(Boolean) -> Unit>()
+        whenever(chatManager.initialize(historyLoadedCaptor.capture(), any(), any())) doReturn Flowable.empty()
+        whenever(chatManager.hasOlderHistory()) doReturn hasOlderHistory
+        whenever(isMessagingAvailableUseCase()) doReturn Flowable.empty()
+        whenever(fileUploadLimitNotExceededObservableUseCase()) doReturn Observable.empty()
+        whenever(addFileAttachmentsObserverUseCase()) doReturn Observable.empty()
+
+        chatController.initChat(Intention.LIVE_CHAT)
+        historyLoadedCaptor.lastValue.invoke(true)
+    }
+
+    private fun lastEmittedState(): ChatState {
+        val captor = argumentCaptor<ChatState>()
+        verify(chatView, atLeastOnce()).emitState(captor.capture())
+        return captor.lastValue
     }
 }

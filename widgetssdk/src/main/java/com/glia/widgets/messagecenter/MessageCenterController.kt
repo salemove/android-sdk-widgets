@@ -23,6 +23,7 @@ import com.glia.widgets.internal.fileupload.model.LocalAttachment
 import com.glia.widgets.internal.permissions.domain.RequestNotificationPermissionIfPushNotificationsSetUpUseCase
 import com.glia.widgets.internal.secureconversations.domain.AddSecureFileToAttachmentAndUploadUseCase
 import com.glia.widgets.internal.secureconversations.domain.IsMessagingAvailableUseCase
+import com.glia.widgets.internal.secureconversations.domain.IsSecureConversationFileUploadAvailableUseCase
 import com.glia.widgets.internal.secureconversations.domain.OnNextMessageUseCase
 import com.glia.widgets.internal.secureconversations.domain.ResetMessageCenterUseCase
 import com.glia.widgets.internal.secureconversations.domain.SendMessageButtonStateUseCase
@@ -30,6 +31,7 @@ import com.glia.widgets.internal.secureconversations.domain.SendSecureMessageUse
 import com.glia.widgets.internal.secureconversations.domain.ShowMessageLimitErrorUseCase
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.disposables.CompositeDisposable
+import io.reactivex.rxjava3.disposables.Disposable
 
 internal class MessageCenterController(
     private val sendSecureMessageUseCase: SendSecureMessageUseCase,
@@ -48,7 +50,8 @@ internal class MessageCenterController(
     private val uriToFileAttachmentUseCase: UriToFileAttachmentUseCase,
     private val requestNotificationPermissionIfPushNotificationsSetUpUseCase: RequestNotificationPermissionIfPushNotificationsSetUpUseCase,
     private val isMessagingAvailableUseCase: IsMessagingAvailableUseCase,
-    private val isQueueingOrLiveEngagementUseCase: IsQueueingOrLiveEngagementUseCase
+    private val isQueueingOrLiveEngagementUseCase: IsQueueingOrLiveEngagementUseCase,
+    private val isSecureConversationFileUploadAvailableUseCase: IsSecureConversationFileUploadAvailableUseCase
 ) : MessageCenterContract.Controller {
     private var view: MessageCenterContract.View? = null
     private val disposables = CompositeDisposable()
@@ -58,6 +61,9 @@ internal class MessageCenterController(
 
     @Volatile
     private var state = MessageCenterState()
+
+    /** Kept apart from [disposables] so a send can pause it. */
+    private var fileUploadAvailabilityDisposable: Disposable? = null
 
     override fun setView(view: MessageCenterContract.View) {
         this.view = view
@@ -93,8 +99,16 @@ internal class MessageCenterController(
                 setState(state.copy(sendMessageButtonState = it))
             }
         )
+        observeFileUploadAvailability()
 
         updateAllowFileSendState()
+    }
+
+    private fun observeFileUploadAvailability() {
+        fileUploadAvailabilityDisposable?.dispose()
+        fileUploadAvailabilityDisposable = isSecureConversationFileUploadAvailableUseCase().subscribe {
+            setState(state.copy(isFileUploadAvailable = it))
+        }
     }
 
     private fun updateAllowFileSendState() {
@@ -126,6 +140,8 @@ internal class MessageCenterController(
     }
 
     override fun onSendMessageClicked() {
+        // A send can start the secure conversation, making upload available just before the confirmation screen.
+        fileUploadAvailabilityDisposable?.dispose()
         setState(
             state.copy(
                 messageEditTextEnabled = false,
@@ -138,14 +154,10 @@ internal class MessageCenterController(
             sendSecureMessageUseCase({
                 view?.showConfirmationScreen()
             }) {
+                observeFileUploadAvailability()
                 when (it.cause) {
                     GliaException.Cause.AUTHENTICATION_ERROR -> {
                         dialogController.showMessageCenterUnavailableDialog()
-                        setState(state.copy(showSendMessageGroup = false))
-                    }
-
-                    GliaException.Cause.INTERNAL_ERROR -> {
-                        dialogController.showUnexpectedErrorDialog()
                         setState(state.copy(showSendMessageGroup = false))
                     }
 
@@ -243,6 +255,7 @@ internal class MessageCenterController(
     override fun onDestroy() {
         view = null
         disposables.dispose()
+        fileUploadAvailabilityDisposable?.dispose()
     }
 
     @Synchronized

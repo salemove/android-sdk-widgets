@@ -44,6 +44,7 @@ internal interface CallContract {
         fun emitState(callState: CallState)
         fun navigateToChat()
         fun destroyView()
+        fun closeAfterQueueLeft()
         fun minimizeView()
         fun showMissingPermissionsDialog()
         fun showEngagementConfirmationDialog()

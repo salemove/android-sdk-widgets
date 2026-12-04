@@ -1,6 +1,7 @@
 package com.glia.widgets.di;
 
 import android.content.Context;
+import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 
@@ -38,6 +39,7 @@ import com.glia.widgets.chat.domain.HandleCustomCardClickUseCase;
 import com.glia.widgets.chat.domain.IsAuthenticatedUseCase;
 import com.glia.widgets.chat.domain.IsFromCallScreenUseCase;
 import com.glia.widgets.chat.domain.IsSendButtonEnableUseCase;
+import com.glia.widgets.chat.domain.LoadOlderHistoryUseCase;
 import com.glia.widgets.chat.domain.MapOperatorAttachmentUseCase;
 import com.glia.widgets.chat.domain.MapOperatorPlainTextUseCase;
 import com.glia.widgets.chat.domain.MapResponseCardUseCase;
@@ -65,6 +67,7 @@ import com.glia.widgets.chat.domain.gva.ParseGvaButtonsUseCase;
 import com.glia.widgets.chat.domain.gva.ParseGvaGalleryCardsUseCase;
 import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCase;
 import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCaseImpl;
+import com.glia.widgets.engagement.domain.CallDurationUseCase;
 import com.glia.widgets.engagement.domain.CheckMediaUpgradePermissionsUseCase;
 import com.glia.widgets.engagement.domain.CheckMediaUpgradePermissionsUseCaseImpl;
 import com.glia.widgets.engagement.domain.CurrentOperatorUseCase;
@@ -85,6 +88,8 @@ import com.glia.widgets.engagement.domain.FlipCameraButtonStateUseCase;
 import com.glia.widgets.engagement.domain.FlipCameraButtonStateUseCaseImpl;
 import com.glia.widgets.engagement.domain.FlipVisitorCameraUseCase;
 import com.glia.widgets.engagement.domain.FlipVisitorCameraUseCaseImpl;
+import com.glia.widgets.engagement.domain.LifecycleEventUseCase;
+import com.glia.widgets.engagement.domain.LifecycleEventUseCaseImpl;
 import com.glia.widgets.engagement.domain.IsCurrentEngagementCallVisualizerUseCase;
 import com.glia.widgets.engagement.domain.IsCurrentEngagementCallVisualizerUseCaseImpl;
 import com.glia.widgets.engagement.domain.IsMediaQualityPoorUseCase;
@@ -143,7 +148,6 @@ import com.glia.widgets.internal.fileupload.domain.FileUploadLimitNotExceededObs
 import com.glia.widgets.internal.fileupload.domain.GetFileAttachmentsUseCase;
 import com.glia.widgets.internal.fileupload.domain.RemoveFileAttachmentUseCase;
 import com.glia.widgets.internal.fileupload.domain.SupportedUploadFileTypesUseCase;
-import com.glia.widgets.internal.notification.device.INotificationManager;
 import com.glia.widgets.internal.notification.domain.CallNotificationUseCase;
 import com.glia.widgets.internal.permissions.PermissionManager;
 import com.glia.widgets.internal.permissions.domain.IsNotificationPermissionGrantedUseCase;
@@ -159,6 +163,7 @@ import com.glia.widgets.internal.permissions.domain.WithReadWritePermissionsUseC
 import com.glia.widgets.internal.secureconversations.domain.AddSecureFileToAttachmentAndUploadUseCase;
 import com.glia.widgets.internal.secureconversations.domain.HasOngoingSecureConversationUseCase;
 import com.glia.widgets.internal.secureconversations.domain.IsMessagingAvailableUseCase;
+import com.glia.widgets.internal.secureconversations.domain.IsSecureConversationFileUploadAvailableUseCase;
 import com.glia.widgets.internal.secureconversations.domain.ManageSecureMessagingStatusUseCase;
 import com.glia.widgets.internal.secureconversations.domain.MarkMessagesReadWithDelayUseCase;
 import com.glia.widgets.internal.secureconversations.domain.OnNextMessageUseCase;
@@ -199,7 +204,6 @@ public class UseCaseFactory {
     private final PermissionManager permissionManager;
     private final PermissionDialogManager permissionDialogManager;
     private final ConfigurationManager configurationManager;
-    private final INotificationManager notificationManager;
     private final ChatHeadManager chatHeadManager;
     private final AudioControlManager audioControlManager;
     private final Dependencies.AuthenticationManagerProvider authenticationManagerProvider;
@@ -212,7 +216,6 @@ public class UseCaseFactory {
     UseCaseFactory(RepositoryFactory repositoryFactory,
                    PermissionManager permissionManager,
                    PermissionDialogManager permissionDialogManager,
-                   INotificationManager notificationManager,
                    ConfigurationManager configurationManager,
                    ChatHeadManager chatHeadManager,
                    AudioControlManager audioControlManager,
@@ -224,7 +227,6 @@ public class UseCaseFactory {
         this.repositoryFactory = repositoryFactory;
         this.permissionManager = permissionManager;
         this.permissionDialogManager = permissionDialogManager;
-        this.notificationManager = notificationManager;
         this.configurationManager = configurationManager;
         this.chatHeadManager = chatHeadManager;
         this.audioControlManager = audioControlManager;
@@ -314,7 +316,7 @@ public class UseCaseFactory {
     @NonNull
     public CallNotificationUseCase createCallNotificationUseCase() {
         if (callNotificationUseCase == null)
-            callNotificationUseCase = new CallNotificationUseCase(notificationManager);
+            callNotificationUseCase = new CallNotificationUseCase();
         return callNotificationUseCase;
     }
 
@@ -326,6 +328,11 @@ public class UseCaseFactory {
             createManageSecureMessagingStatusUseCase(),
             getMapOperatorUseCase()
         );
+    }
+
+    @NonNull
+    public LoadOlderHistoryUseCase createLoadOlderHistoryUseCase() {
+        return new LoadOlderHistoryUseCase(repositoryFactory.getGliaMessageRepository(), getMapOperatorUseCase());
     }
 
     @NonNull
@@ -549,6 +556,11 @@ public class UseCaseFactory {
     @NonNull
     public IsMessagingAvailableUseCase createIsMessagingAvailableUseCase() {
         return new IsMessagingAvailableUseCase(repositoryFactory.getQueueRepository(), repositoryFactory.getEngagementRepository());
+    }
+
+    @NonNull
+    public IsSecureConversationFileUploadAvailableUseCase createIsSecureConversationFileUploadAvailableUseCase() {
+        return new IsSecureConversationFileUploadAvailableUseCase(repositoryFactory.getSecureConversationsRepository());
     }
 
     @NonNull
@@ -834,7 +846,6 @@ public class UseCaseFactory {
     @NonNull
     public ReleaseResourcesUseCase getReleaseResourcesUseCase(DialogContract.Controller dialogController) {
         return new ReleaseResourcesUseCaseImpl(
-            createCallNotificationUseCase(),
             repositoryFactory.getGliaFileAttachmentRepository(),
             createUpdateFromCallScreenUseCase(),
             dialogController,
@@ -845,6 +856,15 @@ public class UseCaseFactory {
     @NonNull
     public OperatorTypingUseCase operatorTypingUseCase() {
         return new OperatorTypingUseCaseImpl(repositoryFactory.getEngagementRepository());
+    }
+
+    @NonNull
+    public CallDurationUseCase createCallDurationUseCase() {
+        return new CallDurationUseCase(
+            repositoryFactory.getEngagementRepository(),
+            SystemClock::elapsedRealtime,
+            schedulers.getComputationScheduler()
+        );
     }
 
     @NonNull
@@ -865,6 +885,14 @@ public class UseCaseFactory {
             getOperatorMediaUseCase(),
             getVisitorMediaUseCase(),
             getIsOperatorPresentUseCase()
+        );
+    }
+
+    @NonNull
+    public LifecycleEventUseCase getGliaLifecycleEventUseCase() {
+        return new LifecycleEventUseCaseImpl(
+            getEngagementStateUseCase(),
+            getEngagementTypeUseCase()
         );
     }
 

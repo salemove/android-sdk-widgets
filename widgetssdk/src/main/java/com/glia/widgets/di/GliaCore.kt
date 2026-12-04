@@ -8,7 +8,7 @@ import com.glia.androidsdk.NetworkTracker
 import com.glia.androidsdk.Operator
 import com.glia.androidsdk.RequestCallback
 import com.glia.androidsdk.chat.AttachmentFile
-import com.glia.androidsdk.chat.ChatMessage
+import com.glia.androidsdk.chat.ChatHistory
 import com.glia.androidsdk.comms.EngagementOptions
 import com.glia.androidsdk.engagement.Survey
 import com.glia.androidsdk.fcm.PushNotifications
@@ -40,8 +40,6 @@ internal interface GliaCore {
     val secureConversations: SecureConversations
     val liveObservation: LiveObservation
 
-    @Throws(GliaWidgetsException::class)
-    fun init(config: GliaWidgetsConfig)
     fun init(config: GliaWidgetsConfig, onComplete: OnComplete, onError: OnError)
     fun getVisitorInfo(visitorCallback: RequestCallback<VisitorInfo?>)
     fun updateVisitorInfo(visitorInfoUpdateRequest: VisitorInfoUpdateRequest, visitorCallback: Consumer<GliaException?>)
@@ -49,11 +47,12 @@ internal interface GliaCore {
     fun <T> off(event: OmnicoreEvent<T>, listener: Consumer<T>)
     fun <T> off(event: OmnicoreEvent<T>)
     fun fetchFile(attachmentFile: AttachmentFile, callback: RequestCallback<InputStream?>)
-    fun getChatHistory(callback: RequestCallback<List<ChatMessage>?>)
+    fun getChatHistory(onSuccess: (ChatHistory) -> Unit, onError: (GliaException) -> Unit)
+    fun getChatHistory(olderPage: ChatHistory.OlderPage, onSuccess: (ChatHistory) -> Unit, onError: (GliaException) -> Unit)
     fun getQueues(onResult: (Array<Queue>) -> Unit, onError: (GliaException?) -> Unit)
 
     fun queueForEngagement(
-        queueIds: List<String>,
+        queueId: String,
         mediaType: MediaType,
         visitorContextAssetId: String?,
         engagementOptions: EngagementOptions?,
@@ -66,7 +65,7 @@ internal interface GliaCore {
     fun subscribeToQueueTicketUpdates(ticketId: String, callback: RequestCallback<QueueTicket?>)
 
     fun submitSurveyAnswers(answers: List<Survey.Answer>, surveyId: String, engagementId: String, callback: Consumer<GliaException?>)
-    fun clearVisitorSession()
+    fun clearVisitorSession(stopPushNotifications: Boolean)
     fun getSiteInfo(callback: RequestCallback<SiteInfo?>)
     fun getOperator(operatorId: String, callback: RequestCallback<Operator?>)
     fun getAuthentication(behavior: Authentication.Behavior): Authentication
@@ -77,7 +76,7 @@ internal interface GliaCore {
         }
     }
 
-    fun subscribeToQueueStateUpdates(queueIds: List<String>, onError: Consumer<GliaException>, callback: Consumer<Queue>)
+    fun subscribeToQueueStateUpdates(queueId: String, onError: Consumer<GliaException>, callback: Consumer<Queue>)
     fun unsubscribeFromQueueUpdates(onError: Consumer<GliaException>?, callback: Consumer<Queue>)
     fun getCurrentVisitor(onSuccess: (Visitor) -> Unit)
 

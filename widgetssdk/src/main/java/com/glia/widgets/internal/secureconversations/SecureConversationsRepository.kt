@@ -5,9 +5,10 @@ import com.glia.androidsdk.GliaException
 import com.glia.androidsdk.RequestCallback
 import com.glia.androidsdk.chat.SingleChoiceAttachment
 import com.glia.androidsdk.secureconversations.SecureConversations
-import com.glia.widgets.chat.data.GliaChatRepository
 import com.glia.widgets.di.Dependencies
 import com.glia.widgets.di.GliaCore
+import com.glia.widgets.helper.Logger
+import com.glia.widgets.helper.TAG
 import com.glia.widgets.helper.asStateFlowable
 import com.glia.widgets.helper.rx.Schedulers
 import com.glia.widgets.internal.queue.QueueRepository
@@ -16,6 +17,7 @@ import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.processors.BehaviorProcessor
 import io.reactivex.rxjava3.subjects.BehaviorSubject
 import io.reactivex.rxjava3.subjects.Subject
+import java.util.function.Consumer
 
 internal class SecureConversationsRepository @JvmOverloads constructor(
     private val core: GliaCore,
@@ -41,6 +43,13 @@ internal class SecureConversationsRepository @JvmOverloads constructor(
         hasPendingSecureConversations?.let(_pendingSecureConversationsStatusObservable::onNext)
     }
 
+    private val _fileUploadAvailableObservable: BehaviorProcessor<Boolean> = BehaviorProcessor.createDefault(false)
+
+    /** Whether Core can upload a secure conversation file now. On interactions it needs an existing secure conversation. */
+    val fileUploadAvailableObservable: Flowable<Boolean> get() = _fileUploadAvailableObservable.asStateFlowable()
+
+    private val fileUploadAvailabilityListener: Consumer<Boolean> = Consumer(_fileUploadAvailableObservable::onNext)
+
     private val _isLeaveSecureConversationDialogVisibleObservable: BehaviorProcessor<Boolean> = BehaviorProcessor.createDefault(false)
     val isLeaveSecureConversationDialogVisibleObservable: Flowable<Boolean> get() = _isLeaveSecureConversationDialogVisibleObservable.asStateFlowable()
 
@@ -48,6 +57,7 @@ internal class SecureConversationsRepository @JvmOverloads constructor(
         secureConversations.apply {
             subscribeToUnreadMessageCount(unreadMessagesCountCallback)
             subscribeToPendingSecureConversationStatus(pendingSecureConversationsCallback)
+            subscribeToFileUploadAvailability(fileUploadAvailabilityListener)
         }
     }
 
@@ -56,30 +66,29 @@ internal class SecureConversationsRepository @JvmOverloads constructor(
 
         _unreadMessagesCountObservable.onNext(0)
         _pendingSecureConversationsStatusObservable.onNext(false)
+        _fileUploadAvailableObservable.onNext(false)
     }
 
     private fun unsubscribe() {
         secureConversations.apply {
             unSubscribeFromUnreadMessageCount(unreadMessagesCountCallback)
             unSubscribeFromPendingSecureConversationStatus(pendingSecureConversationsCallback)
-        }
-    }
-
-    fun fetchChatTranscript(listener: GliaChatRepository.HistoryLoadedListener) {
-        secureConversations.fetchChatTranscript { messages, exception ->
-            listener.loaded(messages?.toList(), exception)
+            unSubscribeFromFileUploadAvailability(fileUploadAvailabilityListener)
         }
     }
 
     @SuppressLint("CheckResult")
-    private fun withQueues(onSuccess: (Array<String>) -> Unit, onFailure: (GliaException) -> Unit) {
-        queueRepository.relevantQueueIds.subscribe { queueIds ->
-            if (queueIds.isNotEmpty()) {
-                onSuccess(queueIds.toTypedArray())
+    private fun withQueue(onSuccess: (String) -> Unit, onFailure: (GliaException) -> Unit) {
+        queueRepository.relevantQueueId.subscribe({ queueId ->
+            if (queueId.isPresent) {
+                onSuccess(queueId.get())
             } else {
                 onFailure(GliaException("relevant queues are empty", GliaException.Cause.INVALID_INPUT))
             }
-        }
+        }, { error ->
+            Logger.e(TAG, "Failed to resolve the queue for a secure conversation message", error)
+            onFailure(GliaException("failed to resolve the relevant queue", GliaException.Cause.INTERNAL_ERROR))
+        })
     }
 
     private fun wrapFailure(onFailure: (GliaException) -> Unit): (GliaException) -> Unit = {
@@ -107,11 +116,11 @@ internal class SecureConversationsRepository @JvmOverloads constructor(
     ) {
         _messageSendingObservable.onNext(true)
 
-        withQueues({
+        withQueue({
             secureConversations.sendMessageWithAttachments(
                 content = content,
                 fileAttachments = fileAttachments,
-                queueIds = it,
+                queueId = it,
                 messageId = messageId,
                 onSuccess = wrapSuccess(onSuccess),
                 onFailure = wrapFailure(onFailure)
@@ -122,10 +131,10 @@ internal class SecureConversationsRepository @JvmOverloads constructor(
     fun sendMessage(content: String, messageId: String, onSuccess: () -> Unit, onFailure: (GliaException) -> Unit) {
         _messageSendingObservable.onNext(true)
 
-        withQueues({
+        withQueue({
             secureConversations.sendMessage(
                 content = content,
-                queueIds = it,
+                queueId = it,
                 messageId = messageId,
                 onSuccess = wrapSuccess(onSuccess),
                 onFailure = wrapFailure(onFailure)
@@ -141,10 +150,10 @@ internal class SecureConversationsRepository @JvmOverloads constructor(
     ) {
         _messageSendingObservable.onNext(true)
 
-        withQueues({
+        withQueue({
             secureConversations.sendSingleChoiceAttachment(
                 singleChoiceAttachment = singleChoiceAttachment,
-                queueIds = it,
+                queueId = it,
                 messageId = messageId,
                 onSuccess = wrapSuccess(onSuccess),
                 onFailure = wrapFailure(onFailure)
@@ -155,9 +164,9 @@ internal class SecureConversationsRepository @JvmOverloads constructor(
     fun sendFileAttachment(fileId: String, onSuccess: () -> Unit, onFailure: (GliaException) -> Unit) {
         _messageSendingObservable.onNext(true)
 
-        withQueues({
+        withQueue({
             secureConversations.sendFileAttachment(
-                queueIds = it,
+                queueId = it,
                 fileId = fileId,
                 onSuccess = wrapSuccess(onSuccess),
                 onFailure = wrapFailure(onFailure)

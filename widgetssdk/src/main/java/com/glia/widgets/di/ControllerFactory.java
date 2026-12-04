@@ -34,6 +34,8 @@ import com.glia.widgets.permissions.PermissionsRequestContract;
 import com.glia.widgets.permissions.controller.PermissionsRequestController;
 import com.glia.widgets.push.notifications.PushClickHandlerController;
 import com.glia.widgets.push.notifications.PushClickHandlerControllerImpl;
+import com.glia.widgets.push.notifications.InteractionPushController;
+import com.glia.widgets.push.notifications.InteractionPushControllerImpl;
 import com.glia.widgets.push.notifications.SecureMessagingPushController;
 import com.glia.widgets.push.notifications.SecureMessagingPushControllerImpl;
 import com.glia.widgets.survey.SurveyContract;
@@ -62,7 +64,6 @@ public class ControllerFactory {
     private static ChatHeadContract.Controller serviceChatHeadController;
     private static ChatHeadLayoutContract.Controller applicationChatHeadController;
     private final RepositoryFactory repositoryFactory;
-    private final TimeCounter sharedTimer = new TimeCounter();
     private final MinimizeHandler minimizeHandler = new MinimizeHandler();
     private final DialogContract.Controller dialogController;
     private final MessagesNotSeenHandler messagesNotSeenHandler;
@@ -122,11 +123,9 @@ public class ControllerFactory {
         if (retainedChatController == null) {
             Logger.d(TAG, "new for chat activity");
             retainedChatController = new ChatController(
-                sharedTimer,
                 minimizeHandler,
                 dialogController,
                 messagesNotSeenHandler,
-                useCaseFactory.createCallNotificationUseCase(),
                 useCaseFactory.operatorTypingUseCase(),
                 useCaseFactory.createGliaSendMessagePreviewUseCase(),
                 useCaseFactory.createGliaSendMessageUseCase(),
@@ -153,6 +152,7 @@ public class ControllerFactory {
                 managerFactory.getChatManager(),
                 useCaseFactory.getEngagementStateUseCase(),
                 useCaseFactory.getOperatorMediaUseCase(),
+                useCaseFactory.createCallDurationUseCase(),
                 useCaseFactory.getAcceptMediaUpgradeOfferUseCase(),
                 useCaseFactory.getIsQueueingOrEngagementUseCase(),
                 useCaseFactory.getQueueForEngagementUseCase(),
@@ -166,6 +166,7 @@ public class ControllerFactory {
                 useCaseFactory.getReleaseResourcesUseCase(getDialogController()),
                 useCaseFactory.createGetUrlFromLinkUseCase(),
                 useCaseFactory.createIsMessagingAvailableUseCase(),
+                useCaseFactory.createIsSecureConversationFileUploadAvailableUseCase(),
                 useCaseFactory.createSecureConversationTopBannerVisibilityUseCase(),
                 useCaseFactory.createSetLeaveSecureConversationDialogVisibleUseCase(),
                 useCaseFactory.getSetChatScreenOpenUseCase(),
@@ -181,13 +182,11 @@ public class ControllerFactory {
         if (retainedCallController == null) {
             Logger.d(TAG, "new call controller");
             retainedCallController = new CallController(
-                sharedTimer,
                 new TimeCounter(),
                 new TimeCounter(),
                 minimizeHandler,
                 dialogController,
                 messagesNotSeenHandler,
-                useCaseFactory.createCallNotificationUseCase(),
                 useCaseFactory.getEndEngagementUseCase(),
                 useCaseFactory.createShouldShowMediaEngagementViewUseCase(),
                 useCaseFactory.createIsShowOverlayPermissionRequestDialogUseCase(),
@@ -199,6 +198,7 @@ public class ControllerFactory {
                 useCaseFactory.createHandleCallPermissionsUseCase(),
                 useCaseFactory.getEngagementStateUseCase(),
                 useCaseFactory.getOperatorMediaUseCase(),
+                useCaseFactory.createCallDurationUseCase(),
                 useCaseFactory.getAcceptMediaUpgradeOfferUseCase(),
                 useCaseFactory.getVisitorMediaUseCase(),
                 useCaseFactory.getToggleVisitorAudioMediaStateUseCase(),
@@ -335,7 +335,8 @@ public class ControllerFactory {
             useCaseFactory.getUriToFileAttachmentUseCase(),
             useCaseFactory.getRequestNotificationPermissionIfPushNotificationsSetUpUseCase(),
             useCaseFactory.createIsMessagingAvailableUseCase(),
-            useCaseFactory.getIsQueueingOrEngagementUseCase()
+            useCaseFactory.getIsQueueingOrEngagementUseCase(),
+            useCaseFactory.createIsSecureConversationFileUploadAvailableUseCase()
         );
     }
 
@@ -432,6 +433,16 @@ public class ControllerFactory {
     }
 
     @NonNull
+    public InteractionPushController getInteractionPushController() {
+        return new InteractionPushControllerImpl(
+            applicationLifecycleManager,
+            notificationManager,
+            useCaseFactory.getIsNotificationPermissionGrantedUseCase(),
+            new IntentHelperImpl()
+        );
+    }
+
+    @NonNull
     public PushClickHandlerController getPushClickHandlerController() {
         if (pushClickHandlerController == null) {
             pushClickHandlerController = new PushClickHandlerControllerImpl(
@@ -439,7 +450,8 @@ public class ControllerFactory {
                 uiComponentsDispatcher,
                 core,
                 useCaseFactory.getIsQueueingOrEngagementUseCase(),
-                useCaseFactory.createIsAuthenticatedUseCase()
+                useCaseFactory.createIsAuthenticatedUseCase(),
+                useCaseFactory.getEngagementStateUseCase()
             );
         }
         return pushClickHandlerController;

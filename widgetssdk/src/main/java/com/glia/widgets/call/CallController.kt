@@ -602,15 +602,13 @@ internal class CallController(
         emitViewState(callState.operatorConnecting(operatorName, profileImgUrl))
     }
 
+    // Until the operator's media arrives, the call type is unknown. Guessing video here showed
+    // the video layout for a moment on every accepted audio call.
     private fun operatorConnected(operatorName: String, profileImgUrl: String?) {
-        if (callState.isCallOngoingAndOperatorIsConnecting) {
-            emitViewState(callState.operatorConnecting(operatorName, profileImgUrl))
-        } else {
-            if (callState.isAudioCall) {
-                onOperatorConnectedAndAudioCallOngoing(operatorName, profileImgUrl)
-            } else {
-                onOperatorConnectedAndVideoCallOngoing(operatorName, profileImgUrl)
-            }
+        when {
+            callState.isAudioCall -> onOperatorConnectedAndAudioCallOngoing(operatorName, profileImgUrl)
+            callState.isVideoCall -> onOperatorConnectedAndVideoCallOngoing(operatorName, profileImgUrl)
+            else -> emitViewState(callState.operatorConnecting(operatorName, profileImgUrl))
         }
     }
 

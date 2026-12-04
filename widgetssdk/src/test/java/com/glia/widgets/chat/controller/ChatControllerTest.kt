@@ -2,6 +2,9 @@ package com.glia.widgets.chat.controller
 
 import android.net.Uri
 import com.glia.androidsdk.Engagement
+import com.glia.androidsdk.Operator
+import com.glia.androidsdk.comms.Audio
+import com.glia.androidsdk.comms.MediaState
 import com.glia.androidsdk.chat.SingleChoiceAttachment
 import com.glia.widgets.chat.ChatContract
 import com.glia.widgets.chat.ChatManager
@@ -21,7 +24,10 @@ import com.glia.widgets.chat.model.ChatInputMode
 import com.glia.widgets.chat.model.ChatState
 import com.glia.widgets.chat.model.Gva
 import com.glia.widgets.chat.model.GvaButton
+import com.glia.widgets.engagement.EngagementUpdateState
+import com.glia.widgets.engagement.State
 import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCase
+import com.glia.widgets.engagement.domain.CallDurationUseCase
 import com.glia.widgets.engagement.domain.DeclineMediaUpgradeOfferUseCase
 import com.glia.widgets.engagement.domain.EndEngagementUseCase
 import com.glia.widgets.engagement.domain.EngagementStateUseCase
@@ -34,10 +40,10 @@ import com.glia.widgets.engagement.domain.ReleaseResourcesUseCase
 import com.glia.widgets.entrywidget.EntryWidgetContract
 import com.glia.widgets.filepreview.domain.usecase.DownloadFileUseCase
 import com.glia.widgets.filepreview.domain.usecase.IsFileReadyForPreviewUseCase
+import com.glia.widgets.helper.Data
 import com.glia.widgets.helper.DeviceMonitor
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.NetworkState
-import com.glia.widgets.helper.TimeCounter
 import com.glia.widgets.internal.dialog.DialogContract
 import com.glia.widgets.internal.dialog.domain.ConfirmationDialogLinksUseCase
 import com.glia.widgets.internal.dialog.domain.IsShowOverlayPermissionRequestDialogUseCase
@@ -68,6 +74,7 @@ import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.subjects.SingleSubject
 import io.reactivex.rxjava3.processors.BehaviorProcessor
+import io.reactivex.rxjava3.processors.PublishProcessor
 import io.reactivex.rxjava3.schedulers.Schedulers
 import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertFalse
@@ -92,7 +99,6 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
 class ChatControllerTest {
-    private lateinit var callTimer: TimeCounter
     private lateinit var minimizeHandler: MinimizeHandler
     private lateinit var dialogController: DialogContract.Controller
     private lateinit var messagesNotSeenHandler: MessagesNotSeenHandler
@@ -150,13 +156,17 @@ class ChatControllerTest {
     private lateinit var deviceMonitor: DeviceMonitor
 
     private lateinit var networkStateProcessor: BehaviorProcessor<NetworkState>
+    private val engagementState: PublishProcessor<State> = PublishProcessor.create()
+    private val operatorMedia: PublishProcessor<MediaState> = PublishProcessor.create()
+    private val callDuration: PublishProcessor<Data<String>> = PublishProcessor.create()
+    private val callDurationUseCase: CallDurationUseCase = mock { on { invoke() } doReturn callDuration }
 
     @Before
     fun setUp() {
         Logger.setIsDebug(false)
         RxAndroidPlugins.setInitMainThreadSchedulerHandler { Schedulers.trampoline() }
+        RxAndroidPlugins.setMainThreadSchedulerHandler { Schedulers.trampoline() }
         networkStateProcessor = BehaviorProcessor.createDefault(NetworkState.CONNECTED)
-        callTimer = mock()
         minimizeHandler = mock()
         dialogController = mock()
         messagesNotSeenHandler = mock()
@@ -187,10 +197,10 @@ class ChatControllerTest {
         endEngagementUseCase = mock()
         isCurrentEngagementCallVisualizerUseCase = mock()
         engagementStateUseCase = mock {
-            on { invoke() } doReturn Flowable.empty()
+            on { invoke() } doReturn engagementState
         }
         operatorMediaUseCase = mock {
-            on { invoke() } doReturn Flowable.empty()
+            on { invoke() } doReturn operatorMedia
         }
         acceptMediaUpgradeOfferUseCase = mock {
             on { result } doReturn Flowable.empty()
@@ -227,7 +237,6 @@ class ChatControllerTest {
         }
 
         chatController = ChatController(
-            callTimer = callTimer,
             minimizeHandler = minimizeHandler,
             dialogController = dialogController,
             messagesNotSeenHandler = messagesNotSeenHandler,
@@ -256,6 +265,7 @@ class ChatControllerTest {
             isCurrentEngagementCallVisualizerUseCase = isCurrentEngagementCallVisualizerUseCase,
             engagementStateUseCase = engagementStateUseCase,
             operatorMediaUseCase = operatorMediaUseCase,
+            callDurationUseCase = callDurationUseCase,
             acceptMediaUpgradeOfferUseCase = acceptMediaUpgradeOfferUseCase,
             isQueueingOrLiveEngagementUseCase = isQueueingOrLiveEngagementUseCase,
             enqueueForEngagementUseCase = enqueueForEngagementUseCase,
@@ -983,6 +993,43 @@ class ChatControllerTest {
 
         verify(chatManager, never()).reset()
     }
+
+    @Test
+    fun `the call item in the chat shows the call duration`() {
+        startCallInChat()
+
+        callDuration.onNext(Data.Value("00:39"))
+
+        verify(chatManager).onChatAction(ChatManager.Action.OnMediaUpgradeTimerUpdated("00:39", false))
+    }
+
+    @Test
+    fun `the end of the call removes the call item from the chat`() {
+        startCallInChat()
+
+        callDuration.onNext(Data.Empty)
+
+        verify(chatManager).onChatAction(ChatManager.Action.OnMediaUpgradeCanceled)
+    }
+
+    @Test
+    fun `the call duration is ignored while the chat has no call item`() {
+        loadHistory(hasOlderHistory = false)
+
+        callDuration.onNext(Data.Value("00:39"))
+        callDuration.onNext(Data.Empty)
+
+        verify(chatManager, never()).onChatAction(ChatManager.Action.OnMediaUpgradeTimerUpdated("00:39", false))
+        verify(chatManager, never()).onChatAction(ChatManager.Action.OnMediaUpgradeCanceled)
+    }
+
+    private fun startCallInChat() {
+        loadHistory(hasOlderHistory = false)
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Ongoing(operator)))
+        operatorMedia.onNext(mock { on { audio } doReturn mock<Audio>() })
+    }
+
+    private val operator: Operator = mock { on { name } doReturn "Ann Operator" }
 
     /** Opens a live chat and completes the initial history load with [hasOlderHistory] reported by Core. */
     private fun loadHistory(hasOlderHistory: Boolean) {

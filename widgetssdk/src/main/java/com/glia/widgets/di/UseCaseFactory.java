@@ -1,6 +1,7 @@
 package com.glia.widgets.di;
 
 import android.content.Context;
+import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 
@@ -66,6 +67,7 @@ import com.glia.widgets.chat.domain.gva.ParseGvaButtonsUseCase;
 import com.glia.widgets.chat.domain.gva.ParseGvaGalleryCardsUseCase;
 import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCase;
 import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCaseImpl;
+import com.glia.widgets.engagement.domain.CallDurationUseCase;
 import com.glia.widgets.engagement.domain.CheckMediaUpgradePermissionsUseCase;
 import com.glia.widgets.engagement.domain.CheckMediaUpgradePermissionsUseCaseImpl;
 import com.glia.widgets.engagement.domain.CurrentOperatorUseCase;
@@ -854,6 +856,15 @@ public class UseCaseFactory {
     @NonNull
     public OperatorTypingUseCase operatorTypingUseCase() {
         return new OperatorTypingUseCaseImpl(repositoryFactory.getEngagementRepository());
+    }
+
+    @NonNull
+    public CallDurationUseCase createCallDurationUseCase() {
+        return new CallDurationUseCase(
+            repositoryFactory.getEngagementRepository(),
+            SystemClock::elapsedRealtime,
+            schedulers.getComputationScheduler()
+        );
     }
 
     @NonNull

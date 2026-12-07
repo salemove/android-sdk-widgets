@@ -3,6 +3,7 @@ package com.glia.widgets.internal.dialog
 import com.glia.widgets.internal.dialog.model.DialogState
 import java.util.Deque
 import java.util.concurrent.LinkedBlockingDeque
+import kotlin.reflect.KClass
 
 internal class DialogManager(private val callback: Callback) {
     private val dialogStateDeque: Deque<DialogStateHolder> by lazy { LinkedBlockingDeque() }
@@ -57,19 +58,27 @@ internal class DialogManager(private val callback: Callback) {
     }
 
     /**
-     * Will remove specified dialog from the screen if it is currently being shown or from the queue.
-     * If this dialog is not found, then nothing will happen
+     * Will remove the dialog of the same type as [dialogState] from the screen if it is currently being shown
+     * or from the queue. The payload is ignored. If no such dialog is found, then nothing will happen.
      */
     fun remove(dialogState: DialogState) {
+        remove(dialogState::class)
+    }
+
+    /**
+     * Will remove the dialog of [type] from the screen if it is currently being shown or from the queue,
+     * whatever its payload (for instance [DialogState.MediaUpgrade]). If no such dialog is found, then nothing will happen.
+     */
+    fun remove(type: KClass<out DialogState>) {
         if (dialogStateDeque.isEmpty()) {
             // There are no dialogs that are being showed or queued
             return
         }
-        if (dialogState == current) {
+        if (current?.let { it::class } == type) {
             dismissCurrent()
             return
         }
-        dialogStateDeque.removeFirstOccurrence(DialogStateHolder(dialogState))
+        dialogStateDeque.removeIf { it.dialogState::class == type }
     }
 
     private fun remove(): DialogStateHolder? {

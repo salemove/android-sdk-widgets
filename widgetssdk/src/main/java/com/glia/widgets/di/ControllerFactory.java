@@ -397,6 +397,7 @@ public class ControllerFactory {
             useCaseFactory.getDeclineMediaUpgradeOfferUseCase(),
             useCaseFactory.getCheckMediaUpgradePermissionsUseCase(),
             useCaseFactory.createSetOverlayPermissionRequestDialogShownUseCase(),
+            useCaseFactory.getEngagementStateUseCase(),
             dialogController
         );
     }

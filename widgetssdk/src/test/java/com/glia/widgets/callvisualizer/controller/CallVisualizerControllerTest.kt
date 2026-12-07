@@ -1,7 +1,6 @@
 package com.glia.widgets.callvisualizer.controller
 
 import com.glia.androidsdk.IncomingEngagementRequest
-import com.glia.widgets.engagement.EndAction
 import com.glia.widgets.engagement.State
 import com.glia.widgets.engagement.domain.EngagementRequestUseCase
 import com.glia.widgets.engagement.domain.EngagementStateUseCase
@@ -92,17 +91,6 @@ class CallVisualizerControllerTest {
     fun `CV engagement start will trigger will dismiss visitor code dialog`() {
         engagementStateProcessor.onNext(State.EngagementStarted(true))
         verify { dialogController.dismissVisitorCodeDialog() }
-    }
-
-    @Test
-    fun `CV engagement end will emit engagementEndFlow`() {
-        val engagementEnd = controller.engagementEndFlow.test()
-
-        verify { engagementStateUseCase() }
-
-        engagementStateProcessor.onNext(State.EngagementEnded(EndAction.ClearStateCallVisualizer))
-
-        engagementEnd.assertNotComplete().assertValueCount(1)
     }
 
     @Test

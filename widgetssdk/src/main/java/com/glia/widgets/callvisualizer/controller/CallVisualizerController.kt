@@ -1,7 +1,6 @@
 package com.glia.widgets.callvisualizer.controller
 
 import android.annotation.SuppressLint
-import com.glia.widgets.engagement.EndAction
 import com.glia.widgets.engagement.domain.EngagementRequestUseCase
 import com.glia.widgets.engagement.domain.EngagementStateUseCase
 import com.glia.widgets.engagement.domain.OnIncomingEngagementRequestTimeoutUseCase
@@ -35,8 +34,6 @@ internal interface CallVisualizerContract {
     interface Controller {
         val state: Flowable<OneTimeEvent<State>>
 
-        val engagementStartFlow: Flowable<EngagementState>
-        val engagementEndFlow: Flowable<EngagementState>
         fun onEngagementConfirmationDialogAllowed()
         fun onEngagementConfirmationDialogDeclined()
         fun saveVisitorContextAssetId(visitorContextAssetId: String)
@@ -59,8 +56,7 @@ internal class CallVisualizerController(
 
     private val _state: PublishProcessor<CallVisualizerContract.State> = PublishProcessor.create()
     override val state: Flowable<OneTimeEvent<CallVisualizerContract.State>> = _state.asOneTimeStateFlowable()
-    override val engagementStartFlow: Flowable<EngagementState> get() = engagementStateUseCase().filter { it is EngagementState.EngagementStarted && it.isCallVisualizer }
-    override val engagementEndFlow: Flowable<EngagementState> get() = engagementStateUseCase().filter { it is EngagementState.EngagementEnded && it.endAction is EndAction.ClearStateCallVisualizer }
+    private val engagementStartFlow: Flowable<EngagementState> get() = engagementStateUseCase().filter { it is EngagementState.EngagementStarted && it.isCallVisualizer }
 
     private var visitorContextAssetId: String? = null
 

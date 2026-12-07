@@ -72,6 +72,18 @@ class LifecycleEventUseCaseImplTest {
     }
 
     @Test
+    fun `invoke emits started and ended events for a Call Visualizer engagement`() {
+        every { engagementStateUseCase() } returns Flowable.just<State>(
+            State.EngagementStarted(isCallVisualizer = true),
+            State.EngagementEnded(EndAction.ClearStateCallVisualizer)
+        )
+
+        val result = useCase().toList().blockingGet()
+
+        assertEquals(listOf(LifecycleEvent.EngagementStarted, LifecycleEvent.EngagementEnded), result)
+    }
+
+    @Test
     fun `invoke emits every event of consecutive engagements`() {
         every { engagementStateUseCase() } returns Flowable.just<State>(
             State.EngagementStarted(isCallVisualizer = false),

@@ -2,7 +2,6 @@ package com.glia.widgets.callvisualizer
 
 import android.content.Context
 import android.view.View
-import com.glia.widgets.callbacks.OnComplete
 
 /**
  * Provides controls related to Call Visualizer module
@@ -44,24 +43,4 @@ interface CallVisualizer {
      * @param visitorContextAssetId is a visitor context asset ID
      */
     fun addVisitorContext(visitorContextAssetId: String)
-
-    /**
-     * Sets callback that will be called when Call Visualizer engagement is started.
-     *
-     * Callback won't be triggered for engagement started before the callback has been set or the ongoing engagements.
-     * Setting new callback will override the old one.
-     *
-     * @param onComplete The [OnComplete] callback that will be executed on Call Visualizer engagement start
-     */
-    fun onEngagementStart(onComplete: OnComplete)
-
-    /**
-     * Sets callback that will be called when Call Visualizer engagement is ended.
-     *
-     * Callback won't be triggered for engagement ended before the callback has been set.
-     * Setting new callback will override the old one.
-     *
-     * @param onComplete The [OnComplete] callback that will be executed on Call Visualizer engagement end
-     */
-    fun onEngagementEnd(onComplete: OnComplete)
 }

@@ -319,18 +319,15 @@ class MainFragment : Fragment() {
         }
     }
 
-    private fun listenForCallVisualizerEngagements() {
-        // If a Visitor Code is displayed as embedded view, then it should be hidden on engagement start
-        GliaWidgets.getCallVisualizer().onEngagementStart {
-            activity?.runOnUiThread { removeVisitorCodeFromDedicatedView() }
-        }
-    }
-
     // One instance, so the repeated subscribe calls from initGliaWidgets add no second listener.
     private val lifecycleEventListener: OnLifecycleEvent = OnLifecycleEvent { event ->
         activity?.runOnUiThread {
             when (event) {
-                is LifecycleEvent.EngagementStarted -> onEngagementStarted()
+                is LifecycleEvent.EngagementStarted -> {
+                    onEngagementStarted()
+                    // An embedded visitor code is no longer needed once an engagement starts.
+                    removeVisitorCodeFromDedicatedView()
+                }
                 is LifecycleEvent.EngagementEnded -> onEngagementEnded()
                 else -> {}
             }
@@ -532,7 +529,6 @@ class MainFragment : Fragment() {
     private fun initGliaWidgets(onInitialized: (() -> Unit)? = null) {
         if (GliaWidgets.isInitialized()) {
             setupAuthButtonsVisibility()
-            listenForCallVisualizerEngagements()
             listenForGliaEvents()
             onInitialized?.invoke()
             return
@@ -546,7 +542,6 @@ class MainFragment : Fragment() {
         val onComplete: () -> Unit = {
             prepareAuthentication()
             setupAuthButtonsVisibility()
-            listenForCallVisualizerEngagements()
             listenForGliaEvents()
 
             // onComplete may arrive on a background thread; the launcher needs the main thread.
@@ -649,9 +644,10 @@ class MainFragment : Fragment() {
     }
 
     private fun removeVisitorCodeFromDedicatedView() {
-        val cv = containerView!!.findViewById<CardView>(R.id.visitor_code_container)
-        cv.removeAllViews()
-        cv.visibility = View.GONE
+        containerView?.findViewById<CardView>(R.id.visitor_code_container)?.let { cv ->
+            cv.removeAllViews()
+            cv.visibility = View.GONE
+        }
     }
 
     private fun showToast(message: String) {

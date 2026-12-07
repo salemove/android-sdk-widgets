@@ -13,6 +13,7 @@ import com.glia.widgets.UiTheme
 import com.glia.widgets.call.CallActivity
 import com.glia.widgets.chat.ChatActivity
 import com.glia.widgets.engagement.domain.MediaUpgradeOfferData
+import com.glia.widgets.helper.DialogHolderActivity
 import com.glia.widgets.helper.GliaActivityManager
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.OneTimeEvent
@@ -269,6 +270,28 @@ class OperatorRequestActivityWatcherTest {
             verify { dialog.dismiss() }
 
             confirmVerified(dialog, offer, data, event, activity)
+        }
+
+        unmockkObject(Dialogs)
+    }
+
+    @Test
+    fun `CloseMediaUpgradeDialog will dismiss dialog and finish holder activity even when no activity is resumed`() {
+        mockkObject(Dialogs)
+        val dialog: AlertDialog = mockk(relaxed = true)
+        every { Dialogs.showUpgradeDialog(any(), any(), any(), any(), any()) } returns dialog
+        val state = OperatorRequestContract.State.RequestMediaUpgrade(mockk(relaxed = true))
+
+        fireState<ChatActivity>(controllerState, watcher, state) { _, activity ->
+            verify { Dialogs.showUpgradeDialog(activity, any(), any(), any(), any()) }
+
+            watcher.onActivityPaused(activity)
+            val closeEvent = createMockEvent(OperatorRequestContract.State.CloseMediaUpgradeDialog)
+            controllerState.onNext(closeEvent)
+
+            verify { closeEvent.consume(any()) }
+            verify { dialog.dismiss() }
+            verify { gliaActivityManager.finishActivity(DialogHolderActivity::class) }
         }
 
         unmockkObject(Dialogs)

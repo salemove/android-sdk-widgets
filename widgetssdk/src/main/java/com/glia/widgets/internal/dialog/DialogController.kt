@@ -27,6 +27,14 @@ internal interface DialogContract {
         fun showEngagementConfirmationDialog()
         fun showCVEngagementConfirmationDialog()
         fun showUpgradeDialog(data: MediaUpgradeOfferData)
+
+        /**
+         * Closes the media upgrade offer dialog, whether it is on screen or queued behind another dialog.
+         *
+         * @return true only when the offer was on screen and no other dialog took its place,
+         * so the caller knows the screen that held it is now empty.
+         */
+        fun dismissMediaUpgradeDialog(): Boolean
         fun showLeaveCurrentConversationDialog(action: LeaveDialogAction)
         fun addCallback(callback: Callback)
         fun removeCallback(callback: Callback)
@@ -138,6 +146,13 @@ internal class DialogController : DialogContract.Controller {
     override fun showUpgradeDialog(data: MediaUpgradeOfferData) {
         Logger.d(TAG, "Show Media Upgrade Dialog")
         dialogManager.addAndEmit(DialogState.MediaUpgrade(data))
+    }
+
+    override fun dismissMediaUpgradeDialog(): Boolean {
+        Logger.d(TAG, "Dismiss Media Upgrade Dialog")
+        val wasOnScreen = dialogManager.currentDialogState is DialogState.MediaUpgrade
+        dialogManager.remove(DialogState.MediaUpgrade::class)
+        return wasOnScreen && dialogManager.currentDialogState == DialogState.None
     }
 
     override fun showLeaveCurrentConversationDialog(action: LeaveDialogAction) {

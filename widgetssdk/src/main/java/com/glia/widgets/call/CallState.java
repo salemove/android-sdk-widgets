@@ -466,11 +466,12 @@ class CallState {
             visitorMediaState.getVideo().getStatus() == Media.Status.PLAYING;
     }
 
-    // No visitor audio means no call yet, for example while queued. The visitor is not muted then.
+    // Only paused audio is muted. No audio means no call yet, for example while queued.
+    // A disconnected audio is not muted either: Core keeps it while it rejoins a dropped call.
     private boolean isMuted(MediaState visitorMediaState) {
         return visitorMediaState != null &&
             visitorMediaState.getAudio() != null &&
-            visitorMediaState.getAudio().getStatus() != Media.Status.PLAYING;
+            visitorMediaState.getAudio().getStatus() == Media.Status.PAUSED;
     }
 
     public CallState initCall(@Nullable MediaType requestedMediaType) {

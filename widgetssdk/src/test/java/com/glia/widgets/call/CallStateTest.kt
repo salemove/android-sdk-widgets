@@ -24,6 +24,16 @@ class CallStateTest {
     }
 
     @Test
+    fun `a disconnected visitor audio is not muted and keeps the mute button disabled without a call`() {
+        val state = audioCallState(isCallVisualizer = false)
+            .backToOngoing()
+            .visitorMediaStateChanged(mediaState(audio(Media.Status.DISCONNECTED)))
+
+        assertFalse(state.isMuted)
+        assertEquals(CallState.ViewState.DISABLE, state.muteButtonViewState)
+    }
+
+    @Test
     fun `an operator whose call never connected shows as connected and enables chat`() {
         val state = queuedAudioCall.operatorConnecting("Operator", "https://example.com/operator.png")
 

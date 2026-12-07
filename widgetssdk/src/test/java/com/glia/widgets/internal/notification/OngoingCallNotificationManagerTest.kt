@@ -6,6 +6,7 @@ import android.mock
 import android.unMock
 import com.glia.androidsdk.GliaException
 import com.glia.androidsdk.comms.Audio
+import com.glia.androidsdk.comms.Media
 import com.glia.androidsdk.comms.MediaDirection
 import com.glia.androidsdk.comms.MediaState
 import com.glia.androidsdk.comms.MediaUpgradeOffer
@@ -55,6 +56,7 @@ class OngoingCallNotificationManagerTest {
     private lateinit var manager: OngoingCallNotificationManager
 
     private val audioCall = CallNotification(LIVE, MediaDirection.NONE, hasAudio = true)
+    private val connectingAudioCall = CallNotification(CONNECTING, MediaDirection.NONE, hasAudio = true)
 
     @Before
     fun setUp() {
@@ -362,6 +364,85 @@ class OngoingCallNotificationManagerTest {
         verify(exactly = 0) { notificationManager.removeCallNotification() }
     }
 
+    // Android refuses to start the service again from the background, so the call would lose the microphone.
+    @Test
+    fun `keeps the service and shows the connecting text while the audio is disconnected`() = runManagerTest {
+        startAudioMedia()
+        setAppVisible(false)
+
+        disconnectAudioMedia()
+
+        verify(exactly = 1) { notificationManager.showCallNotification(any()) }
+        verify(exactly = 1) { notificationManager.showCallNotification(connectingAudioCall) }
+        verify(exactly = 1) { notificationManager.startCallService(any(), any(), any()) }
+        verify(exactly = 0) { notificationManager.removeCallNotification() }
+    }
+
+    // In a first join that failed, the audio is DISCONNECTED before it ever played.
+    @Test
+    fun `keeps the connecting text when the first join of the call fails`() = runManagerTest {
+        engagementState.onNext(State.PreQueuing(MediaType.AUDIO))
+        engagementState.onNext(State.EngagementStarted(isCallVisualizer = false))
+        setAppVisible(false)
+
+        disconnectAudioMedia()
+
+        verify(exactly = 1) { notificationManager.showCallNotification(any()) }
+        verify(exactly = 1) { notificationManager.showCallNotification(connectingAudioCall) }
+        verify(exactly = 1) { notificationManager.startCallService(any(), any(), any()) }
+        verify(exactly = 0) { notificationManager.removeCallNotification() }
+    }
+
+    @Test
+    fun `starts the service with the connecting text for a call that is disconnected when the app is visible`() = runManagerTest {
+        disconnectAudioMedia()
+
+        verify(exactly = 1) { notificationManager.startCallService(any(), any(), any()) }
+        verify(exactly = 1) { notificationManager.startCallService(connectingAudioCall, true, false) }
+        verify(exactly = 0) { notificationManager.removeCallNotification() }
+    }
+
+    @Test
+    fun `shows the live text without a new start when the disconnected audio plays`() = runManagerTest {
+        engagementState.onNext(State.PreQueuing(MediaType.AUDIO))
+        engagementState.onNext(State.EngagementStarted(isCallVisualizer = false))
+        disconnectAudioMedia()
+        setAppVisible(false)
+
+        startAudioMedia()
+
+        verify(exactly = 1) { notificationManager.showCallNotification(audioCall) }
+        verify(exactly = 1) { notificationManager.startCallService(any(), any(), any()) }
+        verify(exactly = 0) { notificationManager.removeCallNotification() }
+    }
+
+    @Test
+    fun `stops the service when the disconnected audio is gone`() = runManagerTest {
+        startAudioMedia()
+        setAppVisible(false)
+        disconnectAudioMedia()
+
+        visitorMedia.onNext(Data.Value(mediaState(audio = null, video = null)))
+        operatorMedia.onNext(Data.Value(mediaState(audio = null, video = null)))
+
+        verify(exactly = 1) { notificationManager.removeCallNotification() }
+        verify(exactly = 1) { notificationManager.startCallService(any(), any(), any()) }
+    }
+
+    @Test
+    fun `keeps the video text while the audio of a video call is disconnected`() = runManagerTest {
+        startVideoMedia(visitorVideo = true)
+        setAppVisible(false)
+
+        operatorMedia.onNext(Data.Value(mediaState(audio = audio(Media.Status.DISCONNECTED), video = mockk())))
+        visitorMedia.onNext(Data.Value(mediaState(audio = audio(Media.Status.DISCONNECTED), video = mockk())))
+
+        verify(exactly = 1) { notificationManager.startCallService(CallNotification(LIVE, MediaDirection.TWO_WAY, true), true, true) }
+        verify(exactly = 1) { notificationManager.startCallService(any(), any(), any()) }
+        verify(exactly = 0) { notificationManager.showCallNotification(any()) }
+        verify(exactly = 0) { notificationManager.removeCallNotification() }
+    }
+
     @Test
     fun `keeps following the call after the notification manager throws`() = runManagerTest {
         grantedPermissions.clear()
@@ -438,9 +519,17 @@ class OngoingCallNotificationManagerTest {
     private fun appBecomesVisible() = setAppVisible(true)
 
     private fun startAudioMedia() {
-        visitorMedia.onNext(Data.Value(mediaState(audio = mockk(), video = null)))
-        operatorMedia.onNext(Data.Value(mediaState(audio = mockk(), video = null)))
+        visitorMedia.onNext(Data.Value(mediaState(audio = audio(Media.Status.PLAYING), video = null)))
+        operatorMedia.onNext(Data.Value(mediaState(audio = audio(Media.Status.PLAYING), video = null)))
     }
+
+    // Core keeps the audio with status DISCONNECTED while it rejoins a dropped call.
+    private fun disconnectAudioMedia() {
+        visitorMedia.onNext(Data.Value(mediaState(audio = audio(Media.Status.DISCONNECTED), video = null)))
+        operatorMedia.onNext(Data.Value(mediaState(audio = audio(Media.Status.DISCONNECTED), video = null)))
+    }
+
+    private fun audio(status: Media.Status): Audio = mockk { every { this@mockk.status } returns status }
 
     private fun startVideoMedia(visitorVideo: Boolean) {
         operatorMedia.onNext(Data.Value(mediaState(audio = mockk(), video = mockk())))

@@ -14,6 +14,7 @@ import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.transition.TransitionManager
@@ -76,7 +77,7 @@ private const val CONTROLS_ALPHA = 1f
 internal class CallView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = ResourcesCompat.ID_NULL
 ) : ConstraintLayout(
     context,
     attrs,

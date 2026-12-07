@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.cardview.widget.CardView
+import androidx.core.content.res.ResourcesCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.glia.androidsdk.engagement.Survey
 import com.glia.telemetry_lib.ButtonNames
@@ -36,7 +37,7 @@ import com.google.android.material.shape.ShapeAppearanceModel
 internal class SurveyView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = ResourcesCompat.ID_NULL
 ) :
     FrameLayout(
         context,

@@ -6,6 +6,7 @@ import android.graphics.PointF
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.content.res.ResourcesCompat
 import com.glia.androidsdk.comms.MediaState
 import com.glia.widgets.R
 import com.glia.widgets.helper.asActivity
@@ -19,7 +20,7 @@ import com.glia.widgets.view.unifiedui.theme.call.VisitorVideoTheme
 internal class FloatingVisitorVideoContainer @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = ResourcesCompat.ID_NULL
 ) : ConstraintLayout(context, attrs, defStyleAttr), FloatingVisitorVideoContract.View {
     private var floatingVisitorVideoView: FloatingVisitorVideoView
     private var mediaStateId: Int? = null

@@ -8,6 +8,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
+import androidx.core.content.res.ResourcesCompat
 import com.glia.widgets.R
 import com.glia.widgets.databinding.WebBrowserViewBinding
 import com.glia.widgets.di.Dependencies
@@ -21,7 +22,7 @@ import com.glia.widgets.view.unifiedui.theme.base.HeaderTheme
 internal class WebBrowserView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = ResourcesCompat.ID_NULL
 ) : LinearLayout(
     context,
     attrs,

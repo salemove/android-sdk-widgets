@@ -9,6 +9,7 @@ import android.util.AttributeSet
 import android.widget.LinearLayout
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.Insets
 import androidx.core.view.isVisible
 import com.glia.telemetry_lib.ButtonNames
@@ -45,7 +46,7 @@ import java.util.concurrent.Executor
 internal class MessageCenterView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = ResourcesCompat.ID_NULL
 ) : LinearLayout(
     context,
     attrs,

@@ -21,7 +21,6 @@ import com.glia.widgets.R
 import com.google.android.material.color.MaterialColors
 
 private const val TAG = "GliaThemeOverlays"
-private const val NO_RESOURCE = 0
 
 /**
  * Resources are static for the lifetime of the process, so each theming diagnostic is worth reporting
@@ -106,7 +105,7 @@ internal fun Context.wrapWithGliaTheme(): Context =
 internal fun Context.gliaAttrResourceId(@AttrRes attr: Int): Int? {
     val typedValue = TypedValue()
     if (!theme.resolveAttribute(attr, typedValue, true)) return null
-    return typedValue.resourceId.takeIf { it != NO_RESOURCE }
+    return typedValue.resourceId.takeIf { it != ResourcesCompat.ID_NULL }
 }
 
 /**
@@ -192,7 +191,7 @@ private fun Context.scratchTheme(@StyleRes styleRes: Int): Resources.Theme =
 private fun Resources.Theme.resolveGliaChatStyle(): Int? {
     val typedValue = TypedValue()
     if (!resolveAttribute(R.attr.gliaChatStyle, typedValue, true)) return null
-    return typedValue.resourceId.takeIf { it != NO_RESOURCE }
+    return typedValue.resourceId.takeIf { it != ResourcesCompat.ID_NULL }
 }
 
 /**
@@ -252,5 +251,5 @@ private fun Context.warnIfGliaThemeHasParentTheme(@StyleRes customizationStyle: 
 @StyleRes
 private fun Resources.Theme.resolveMaterialThemeOverlay(@StyleRes styleRes: Int): Int? =
     obtainStyledAttributes(styleRes, intArrayOf(com.google.android.material.R.attr.materialThemeOverlay))
-        .use { it.getResourceId(0, NO_RESOURCE) }
-        .takeIf { it != NO_RESOURCE }
+        .use { it.getResourceId(0, ResourcesCompat.ID_NULL) }
+        .takeIf { it != ResourcesCompat.ID_NULL }

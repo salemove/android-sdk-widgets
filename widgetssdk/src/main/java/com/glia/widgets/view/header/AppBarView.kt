@@ -5,6 +5,7 @@ import android.util.AttributeSet
 import android.view.MenuItem
 import android.widget.TextView
 import androidx.annotation.DrawableRes
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.content.withStyledAttributes
 import androidx.core.view.children
 import androidx.core.view.isGone
@@ -35,7 +36,7 @@ import com.google.android.material.appbar.AppBarLayout
 internal class AppBarView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = ResourcesCompat.ID_NULL
 ) : AppBarLayout(context, attrs, defStyleAttr) {
     private val binding: AppBarBinding by lazy { AppBarBinding.inflate(layoutInflater, this) }
 

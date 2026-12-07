@@ -6,6 +6,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
 import com.glia.widgets.R
 import com.glia.widgets.di.Dependencies
 import com.glia.widgets.helper.applyTextTheme
@@ -37,7 +38,7 @@ private data class ViewDefaultProperties(
 internal class CharCodeView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = ResourcesCompat.ID_NULL
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
     private val charViewProps: ViewDefaultProperties

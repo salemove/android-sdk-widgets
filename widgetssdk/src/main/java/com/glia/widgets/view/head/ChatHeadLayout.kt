@@ -6,6 +6,7 @@ import android.graphics.PointF
 import android.util.AttributeSet
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
@@ -20,7 +21,7 @@ import kotlin.properties.Delegates
 internal class ChatHeadLayout @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = ResourcesCompat.ID_NULL
 ) : FrameLayout(
     context.wrapWithGliaTheme(),
     attrs,

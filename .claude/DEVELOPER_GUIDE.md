@@ -67,25 +67,24 @@ You can also ask Claude to run `gh` commands directly:
 
 ### Android Emulator Integration
 
-Claude has direct access to Android Emulators via the Mobile MCP server for UI testing and debugging:
+Claude drives phones and emulators with the [Android CLI](https://developer.android.com/tools/agents) (`android`).
 
-**Mobile MCP (`mobile-mcp`):**
-- **Pre-configured:** Set up in [.mcp.json](.mcp.json)
-- **Capabilities:** Advanced device control, app management, orientation changes, screenshots
-- **Use for:** Comprehensive mobile testing automation on Android emulators
+**Setup:** Install the CLI, then run `android init`. It also installs the android-cli skill.
+
+**Commands:**
+- `android emulator list|start|stop`: manage emulators
+- `android install` and `android run`: install and launch an app
+- `android layout`: read the UI elements on screen
+- `android input tap|text|key|scroll|swipe`: act on an element found by selector, such as `text=Send`
+- `android screen capture`: take a screenshot
+
+Run `android --help` for the full list. The CLI changes often.
 
 **Usage Examples:**
 - "Take a screenshot of the current emulator screen"
-- "List all running Android emulators"
+- "List the Android emulators"
 - "Install the debug APK on the emulator"
-- "Change emulator orientation to landscape"
-- "Tap at specific coordinates on the screen"
-
-**Benefits:**
-- ✅ No manual emulator navigation needed
-- ✅ Automated UI testing workflows
-- ✅ Quick visual debugging
-- ✅ Integration with test automation
+- "Tap the Send button"
 
 ## Parallel Execution Best Practices
 

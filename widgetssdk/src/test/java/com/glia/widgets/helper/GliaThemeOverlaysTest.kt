@@ -2,16 +2,21 @@ package com.glia.widgets.helper
 
 import android.content.Context
 import android.content.res.Resources
+import android.mock
+import android.unMock
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import androidx.annotation.AttrRes
 import androidx.annotation.StyleRes
 import androidx.core.content.ContextCompat
 import com.glia.widgets.R
+import io.mockk.verify
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -385,4 +390,60 @@ internal class GliaThemeOverlaysTest {
     }
 
     // endregion
+
+    // region diagnostics
+
+    @Before
+    fun setUpLogger() {
+        Logger.mock()
+        resetGliaThemeDiagnostics()
+    }
+
+    @After
+    fun tearDownLogger() {
+        Logger.unMock()
+    }
+
+    private fun verifyWarnings(count: Int, containing: String) {
+        verify(exactly = count) { Logger.w(any(), match { it.contains(containing) }) }
+    }
+
+    @Test
+    fun `the legacy mechanism is reported once per process`() {
+        repeat(2) { themed(R.style.Test_Glia_Theme_WithLegacyChatStyle).applyGliaThemeOverlays() }
+
+        verifyWarnings(1, "Deprecated gliaChatStyle theming detected")
+        verifyWarnings(0, "directly")
+    }
+
+    @Test
+    fun `nothing is reported without the legacy mechanism or a GliaTheme parent`() {
+        themed(R.style.Theme_Glia_Internal).applyGliaThemeOverlays(
+            legacyActivityStyle = R.style.Test_Glia_Legacy_ActivityStyleWithoutChatStyle,
+            customizationStyle = R.style.Test_Glia_Customization
+        )
+
+        verify(exactly = 0) { Logger.w(any(), any()) }
+    }
+
+    @Test
+    fun `items set directly on the gliaChatStyle style are reported once`() {
+        repeat(2) { themed(R.style.Test_Glia_Theme_WithLegacyDirectItems).applyGliaThemeOverlays() }
+
+        verifyWarnings(1, "directly")
+    }
+
+    @Test
+    fun `a GliaTheme with a parent theme is reported once`() {
+        repeat(2) {
+            themed(R.style.Theme_Glia_Internal).applyGliaThemeOverlays(
+                legacyActivityStyle = R.style.Test_Glia_Legacy_ActivityStyleWithoutChatStyle,
+                customizationStyle = R.style.Test_Glia_Customization_WithThemeParent
+            )
+        }
+
+        verifyWarnings(1, "without a parent")
+    }
+
+    // endregion diagnostics
 }

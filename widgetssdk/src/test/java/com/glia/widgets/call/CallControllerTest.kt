@@ -362,6 +362,12 @@ class CallControllerTest {
         visitorMediaState = null
     )
 
+    private val newOperatorPicture: Operator.Picture = mock { on { url } doReturn Optional.of("https://example.com/bob.png") }
+    private val newOperator: Operator = mock {
+        on { name } doReturn "Bob Operator"
+        on { picture } doReturn newOperatorPicture
+    }
+
     // upgradeToCall skips the permission check, which needs an Activity.
     private fun startQueuedCall(mediaType: MediaType?) {
         callController.startCall(mediaType, upgradeToCall = true)
@@ -509,6 +515,58 @@ class CallControllerTest {
 
         assertTrue(emittedStates().last().callStatus is CallStatus.EngagementOngoingTransferring)
         verifyOperatorMediaHandled(times = 1)
+    }
+
+    @Test
+    fun `the old operator's call ending during a transfer keeps the transferring status and disables chat`() {
+        startLiveAudioCall()
+
+        // The media update is sent before the transfer but reaches the screen after it.
+        operatorMedia.onNext(mediaState(audio = null, video = null))
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Transferring))
+        computationScheduler.advanceTimeBy(200, TimeUnit.MILLISECONDS)
+
+        val statesSinceTransfer = emittedStates().dropWhile { !it.isTransferring }
+        assertTrue(statesSinceTransfer.isNotEmpty())
+        assertTrue(statesSinceTransfer.none { it.callStatus is CallStatus.EngagementOngoingOperatorIsConnecting })
+        assertTrue(statesSinceTransfer.all { it.isTransferring })
+        assertEquals(CallState.ViewState.DISABLE, statesSinceTransfer.last().chatButtonViewState)
+        verify(callView, never()).closeAfterQueueLeft()
+        verify(endEngagementUseCase, never()).invoke()
+    }
+
+    @Test
+    fun `a new operator after a transfer is shown with their name`() {
+        startLiveAudioCall()
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Transferring))
+        emitOperatorMedia(audio = null, video = null)
+
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.OperatorChanged(newOperator)))
+
+        val state = emittedStates().last()
+        assertTrue(state.isCallOngoingAndOperatorIsConnecting)
+        assertEquals("Bob", state.callStatus.formattedOperatorName)
+        assertEquals("https://example.com/bob.png", state.callStatus.operatorProfileImageUrl)
+        assertTrue(state.showOperatorNameView())
+        assertEquals(CallState.ViewState.SHOW, state.chatButtonViewState)
+    }
+
+    @Test
+    fun `the new operator's audio after a transfer shows the audio call`() {
+        startLiveAudioCall()
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Transferring))
+        emitOperatorMedia(audio = null, video = null)
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.OperatorChanged(newOperator)))
+
+        emitOperatorMedia(audio = playingAudio(), video = null)
+
+        val state = emittedStates().last()
+        assertTrue(state.isAudioCall)
+        assertEquals("Bob", state.callStatus.formattedOperatorName)
+        assertEquals("https://example.com/bob.png", state.callStatus.operatorProfileImageUrl)
+        assertEquals(CallState.ViewState.SHOW, state.chatButtonViewState)
+        assertEquals(CallState.ViewState.SHOW, state.muteButtonViewState)
+        verifyOperatorMediaHandled(times = 2)
     }
 
     @Test

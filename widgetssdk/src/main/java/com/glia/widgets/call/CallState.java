@@ -410,7 +410,7 @@ class CallState {
     public ViewState getChatButtonViewState() {
         if (isCallVisualizer) {
             return ViewState.HIDE;
-        } else if (isMediaEngagementStarted()) {
+        } else if (isMediaEngagementStarted() && !isTransferring()) {
             return ViewState.SHOW;
         } else {
             return ViewState.DISABLE;

@@ -529,7 +529,9 @@ internal class CallController(
 
     private fun onOperatorMediaStateUnknown() {
         Logger.d(TAG, "newOperatorMediaState: null")
-        if (callState.isMediaEngagementStarted) {
+        // The previous operator's call ends during a transfer, often after the transfer started.
+        // Only the new operator or their media ends the transfer.
+        if (callState.isMediaEngagementStarted && !callState.isTransferring) {
             emitViewState(callState.backToOngoing())
         }
         if (!connectingTimerCounter.isRunning) {

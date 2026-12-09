@@ -57,6 +57,7 @@ import java.util.concurrent.TimeUnit
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -99,6 +100,7 @@ class CallControllerTest {
     private val isMediaQualityPoor: PublishProcessor<Boolean> = PublishProcessor.create()
     private val engagementState: PublishProcessor<State> = PublishProcessor.create()
     private val operatorMedia: PublishProcessor<MediaState> = PublishProcessor.create()
+    private val visitorMedia: PublishProcessor<MediaState> = PublishProcessor.create()
     private val callDuration: PublishProcessor<Data<String>> = PublishProcessor.create()
     private val callDurationUseCase: CallDurationUseCase = mock { on { invoke() } doReturn callDuration }
 
@@ -139,7 +141,7 @@ class CallControllerTest {
             on { result } doReturn Flowable.empty()
         }
         visitorMediaUseCase = mock {
-            on { invoke() } doReturn Flowable.empty()
+            on { invoke() } doReturn visitorMedia
             on { onHoldState } doReturn Flowable.empty()
         }
         toggleVisitorAudioMediaStateUseCase = mock()
@@ -367,14 +369,39 @@ class CallControllerTest {
     }
 
     private fun emitOperatorMedia(audio: Audio?, video: Video?) {
-        operatorMedia.onNext(object : MediaState {
-            override fun getAudio(): Audio? = audio
-            override fun getVideo(): Video? = video
-        })
+        emitOperatorMedia(mediaState(audio, video))
+    }
+
+    private fun emitOperatorMedia(state: MediaState) {
+        operatorMedia.onNext(state)
         computationScheduler.advanceTimeBy(200, TimeUnit.MILLISECONDS)
     }
 
+    // The repository sends the same visitor MediaState again after it mutes or unmutes it.
+    private fun emitVisitorMedia(state: MediaState) {
+        visitorMedia.onNext(state)
+        computationScheduler.advanceTimeBy(200, TimeUnit.MILLISECONDS)
+    }
+
+    private fun mediaState(audio: Audio?, video: Video?): MediaState = object : MediaState {
+        override fun getAudio(): Audio? = audio
+        override fun getVideo(): Video? = video
+    }
+
     private fun playingAudio(): Audio = mock { on { status } doReturn Media.Status.PLAYING }
+
+    private fun startLiveAudioCall() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(MediaType.AUDIO)
+        connectOperator()
+        emitOperatorMedia(audio = playingAudio(), video = null)
+    }
+
+    // Stopping the connecting timer is the operator media handler's last step for an audio or video call.
+    private fun verifyOperatorMediaHandled(times: Int) {
+        verify(connectingTimerCounter, times(times)).stop()
+    }
 
     private fun emittedStates(): List<CallState> = argumentCaptor<CallState>().also {
         verify(callView, atLeastOnce()).emitState(it.capture())
@@ -447,5 +474,59 @@ class CallControllerTest {
         emitOperatorMedia(audio = playingAudio(), video = null)
 
         assertEquals("00:00", emittedStates().first { it.callStatus is CallStatus.EngagementOngoingAudioCallStarted }.callStatus.time)
+    }
+
+    @Test
+    fun `a visitor mute and unmute do not handle the unchanged operator media again`() {
+        startLiveAudioCall()
+        var visitorAudioStatus = Media.Status.PLAYING
+        val visitorAudio: Audio = mock { on { status } doAnswer { visitorAudioStatus } }
+        val visitorState = mediaState(visitorAudio, null)
+        emitVisitorMedia(visitorState)
+
+        visitorAudioStatus = Media.Status.PAUSED
+        emitVisitorMedia(visitorState)
+        assertTrue(emittedStates().last().isMuted)
+        visitorAudioStatus = Media.Status.PLAYING
+        emitVisitorMedia(visitorState)
+
+        assertFalse(emittedStates().last().isMuted)
+        verifyOperatorMediaHandled(times = 1)
+    }
+
+    @Test
+    fun `a visitor mute keeps the transferring status`() {
+        startLiveAudioCall()
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Transferring))
+
+        emitVisitorMedia(mediaState(mock { on { status } doReturn Media.Status.PAUSED }, null))
+
+        assertTrue(emittedStates().last().callStatus is CallStatus.EngagementOngoingTransferring)
+        verifyOperatorMediaHandled(times = 1)
+    }
+
+    @Test
+    fun `an operator update after a visitor update still reaches the screen`() {
+        startLiveAudioCall()
+        emitVisitorMedia(mediaState(playingAudio(), null))
+
+        emitOperatorMedia(audio = playingAudio(), video = mock<Video>())
+
+        assertTrue(emittedStates().last().isVideoCall)
+        verifyOperatorMediaHandled(times = 2)
+    }
+
+    @Test
+    fun `an operator update with the same MediaState object still reaches the screen`() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(MediaType.AUDIO)
+        connectOperator()
+        val operatorState = mediaState(playingAudio(), null)
+        emitOperatorMedia(operatorState)
+
+        emitOperatorMedia(operatorState)
+
+        verifyOperatorMediaHandled(times = 2)
     }
 }

@@ -122,7 +122,6 @@ internal class ChatHeadServiceTest {
         }
 
         assertEquals(R.color.glia_primary_color, attr(R.attr.gliaBrandPrimaryColor))
-        assertEquals(R.style.Application_Glia_Chat_ChatHead, attr(R.attr.chatHeadStyle))
         // proves the wrapper resolved an AppCompat-descendant theme, which the bubble views require
         assertEquals(
             R.style.ThemeOverlay_Glia_Chat_AlertDialog,

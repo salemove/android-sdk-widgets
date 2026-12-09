@@ -70,6 +70,7 @@ internal class MessageCenterControllerTest {
     @Before
     fun setUp() {
         RxAndroidPlugins.setInitMainThreadSchedulerHandler { Schedulers.trampoline() }
+        RxAndroidPlugins.setMainThreadSchedulerHandler { Schedulers.trampoline() }
         Logger.setIsDebug(false)
         sendSecureMessageUseCase = mock()
         addFileAttachmentsObserverUseCase = mock()

@@ -5,7 +5,6 @@ import androidx.annotation.Nullable;
 
 import com.glia.androidsdk.comms.Media;
 import com.glia.androidsdk.comms.MediaState;
-import com.glia.androidsdk.comms.Video;
 import com.glia.widgets.engagement.MediaType;
 import com.glia.widgets.helper.Logger;
 import com.glia.widgets.view.floatingvisitorvideoview.FloatingVisitorVideoContract.FlipButtonState;
@@ -94,7 +93,8 @@ class CallState {
     }
 
     public boolean showOperatorStatusView() {
-        return isCallNotOngoing() || isCallOngoingAndOperatorIsConnecting() || isAudioCall() || showOnHold() || isTransferring();
+        return isCallNotOngoing() || isCallOngoingAndOperatorIsConnecting() || isAudioCall() || showOnHold() || isTransferring() ||
+            isVideoCallAndOperatorVideoIs(Media.Status.PAUSED);
     }
 
     public boolean isMediaEngagementStarted() {
@@ -125,13 +125,8 @@ class CallState {
         return callStatus instanceof CallStatus.EngagementOngoingVideoCallStarted && isVisitorVideoAvailable();
     }
 
-    public boolean isVideoCallAndOperatorVideoIsConnected() {
-        if (isVideoCall() && isOperatorVideoAvailable()) {
-            Video operatorVideo = callStatus.getOperatorMediaState().getVideo();
-            return operatorVideo.getStatus() == Media.Status.PLAYING || operatorVideo.getStatus() == Media.Status.PAUSED;
-        } else {
-            return false;
-        }
+    private boolean isVideoCallAndOperatorVideoIs(Media.Status status) {
+        return isVideoCall() && isOperatorVideoAvailable() && callStatus.getOperatorMediaState().getVideo().getStatus() == status;
     }
 
     public boolean isAudioCall() {
@@ -397,6 +392,11 @@ class CallState {
         return is2WayVideoCall() && !showOnHold();
     }
 
+    // On hold Core stops the camera, but the visitor video still reports PLAYING.
+    public boolean isVideoButtonActivated() {
+        return hasVideo && !showOnHold();
+    }
+
     public ViewState getSpeakerButtonViewState() {
         if (isCallVisualizer) {
             return ViewState.HIDE;
@@ -425,8 +425,9 @@ class CallState {
         return isVisible && isVisitorVideoPlaying(callStatus.getVisitorMediaState());
     }
 
+    // A paused video renders as a black box, so the operator status view shows the avatar instead.
     public boolean showOperatorVideo() {
-        return isVisible && isVideoCallAndOperatorVideoIsConnected() && !showOnHold();
+        return isVisible && isVideoCallAndOperatorVideoIs(Media.Status.PLAYING) && !showOnHold();
     }
 
     public boolean showContinueBrowsingView() {

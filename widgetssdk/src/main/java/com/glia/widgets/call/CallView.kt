@@ -791,9 +791,9 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
                 theme.iconCallVideoOff,
                 R.string.android_call_turn_video_off_button_accessibility,
                 R.string.android_call_turn_video_on_button_accessibility,
-                callState.hasVideo
+                callState.isVideoButtonActivated
             )
-            videoButtonLabel.isActivated = callState.hasVideo
+            videoButtonLabel.isActivated = callState.isVideoButtonActivated
 
             // This should be before setButtonActivated, because FAB is unable to update the drawable when the state is changed
             // So the next step(setButtonActivated) sets/re-sets the correct drawable that solves the issue.

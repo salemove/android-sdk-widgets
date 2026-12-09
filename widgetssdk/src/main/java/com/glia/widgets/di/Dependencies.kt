@@ -73,6 +73,7 @@ import com.glia.widgets.view.head.ActivityWatcherForChatHead
 import com.glia.widgets.view.head.ChatHeadContract
 import com.glia.widgets.view.snackbar.liveobservation.ActivityWatcherForLiveObservation
 import com.glia.widgets.view.unifiedui.theme.UnifiedThemeManager
+import com.twilio.audioswitch.AudioSwitch
 
 
 internal object Dependencies {
@@ -201,7 +202,7 @@ internal object Dependencies {
         )
 
         notificationManager = NotificationManager(application)
-        val audioControlManager = AudioControlManager(application)
+        val audioControlManager = AudioControlManager { AudioSwitch(application) }
         useCaseFactory = UseCaseFactory(
             repositoryFactory,
             permissionManager,
@@ -378,11 +379,8 @@ internal object Dependencies {
         }
     }
 
-    private fun initAudioControlManager(
-        audioControlManager: AudioControlManager,
-        onAudioStartedUseCase: OnAudioStartedUseCase
-    ) {
-        audioControlManager.init(onAudioStartedUseCase)
+    private fun initAudioControlManager(audioControlManager: AudioControlManager, onAudioStartedUseCase: OnAudioStartedUseCase) {
+        audioControlManager.init(onAudioStartedUseCase())
     }
 
     fun destroyControllers() {

@@ -92,7 +92,7 @@ internal val MediaState.hasAudio: Boolean get() = audio != null
 internal val MediaState.hasVideo: Boolean get() = video != null
 internal val MediaState.hasMedia: Boolean get() = hasAudio || hasVideo
 
-// Core keeps the audio with status DISCONNECTED while it rejoins a dropped call.
+// Core keeps the audio with status DISCONNECTED while a call joins, rejoins or transfers.
 internal val MediaState.hasConnectedAudio: Boolean get() = audio.let { it != null && it.status != Media.Status.DISCONNECTED }
 
 internal val MediaUpgradeOffer.isAudio: Boolean get() = video == MediaDirection.NONE && audio == MediaDirection.TWO_WAY

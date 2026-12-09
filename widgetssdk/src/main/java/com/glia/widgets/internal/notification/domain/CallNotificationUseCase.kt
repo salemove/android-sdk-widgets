@@ -7,8 +7,8 @@ import com.glia.widgets.helper.hasConnectedAudio
 internal class CallNotificationUseCase {
     /**
      * Returns the call that the visitor and operator media describe, or null when neither side sends media.
-     * An audio call is [CallNotification.Phase.CONNECTING] while the operator audio is DISCONNECTED: Core sends that
-     * for a first join that failed and during a rejoin, and the visitor cannot hear the operator then.
+     * An audio call is [CallNotification.Phase.CONNECTING] while the operator audio is DISCONNECTED. Core sends that
+     * while a call joins, rejoins or transfers, and the visitor cannot hear the operator then.
      *
      * @throws IllegalStateException for combinations GliaHub does not support. They show up briefly while
      * the update for one side has arrived and the update for the other side has not.

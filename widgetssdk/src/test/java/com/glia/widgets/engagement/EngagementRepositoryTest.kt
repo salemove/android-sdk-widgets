@@ -14,6 +14,7 @@ import com.glia.androidsdk.chat.OperatorTypingStatus
 import com.glia.androidsdk.comms.Audio
 import com.glia.androidsdk.comms.CameraDevice
 import com.glia.androidsdk.comms.Media
+import com.glia.androidsdk.comms.MediaDirection
 import com.glia.androidsdk.comms.MediaQuality
 import com.glia.androidsdk.comms.MediaUpgradeOffer
 import com.glia.androidsdk.comms.OperatorMediaState
@@ -26,10 +27,14 @@ import com.glia.androidsdk.omnibrowse.OmnibrowseEngagement
 import com.glia.androidsdk.omnicore.OmnicoreEngagement
 import com.glia.androidsdk.queuing.QueueTicket
 import com.glia.widgets.di.GliaCore
+import com.glia.widgets.engagement.domain.OperatorMediaUseCaseImpl
+import com.glia.widgets.engagement.domain.ToggleVisitorAudioMediaStateUseCaseImpl
 import com.glia.widgets.helper.Data
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.formattedName
 import com.glia.widgets.internal.engagement.GliaOperatorRepository
+import com.glia.widgets.internal.notification.domain.CallNotification
+import com.glia.widgets.internal.notification.domain.CallNotificationUseCase
 import com.glia.widgets.internal.queue.QueueRepository
 import com.glia.widgets.launcher.ConfigurationManager
 import io.mockk.CapturingSlot
@@ -256,7 +261,7 @@ class EngagementRepositoryTest {
         val visitorMediaStateTestObserver = repository.visitorMediaState.test()
         val onHoldTestObserver = repository.onHoldState.test()
         val visitorCameraTestObserver = repository.visitorCameraState.test()
-        val operatorMediaState = operatorMediaState(audio = mockk(), video = null)
+        val operatorMediaState = operatorMediaState(audio = audio(), video = null)
         operatorMediaStateUpdateCallbackSlot.captured.accept(operatorMediaState)
         assertEquals(operatorMediaState, repository.operatorCurrentMediaState)
 
@@ -1735,11 +1740,11 @@ class EngagementRepositoryTest {
         val connectedAt = repository.callConnectedAtMs.test()
 
         acceptOperatorMedia(atMs = 500, audio = null, video = null)
-        acceptOperatorMedia(atMs = 1_000, audio = mockk(), video = null)
+        acceptOperatorMedia(atMs = 1_000, audio = audio(), video = null)
         // An upgrade to video is the same call.
-        acceptOperatorMedia(atMs = 20_000, audio = mockk(), video = mockk())
+        acceptOperatorMedia(atMs = 20_000, audio = audio(), video = mockk())
         acceptOperatorMedia(atMs = 30_000, audio = null, video = null)
-        acceptOperatorMedia(atMs = 35_000, audio = mockk(), video = null)
+        acceptOperatorMedia(atMs = 35_000, audio = audio(), video = null)
 
         connectedAt.assertValuesOnly(Data.Empty, Data.Value(1_000L), Data.Empty, Data.Value(35_000L))
     }
@@ -1747,11 +1752,131 @@ class EngagementRepositoryTest {
     @Test
     fun `callConnectedAtMs is cleared when the engagement ends`() {
         mockEngagementAndStart()
-        acceptOperatorMedia(atMs = 1_000, audio = mockk(), video = null)
+        acceptOperatorMedia(atMs = 1_000, audio = audio(), video = null)
         val connectedAt = repository.callConnectedAtMs.test()
 
         engagementEndCallbackSlot.captured.run()
 
         connectedAt.assertValuesOnly(Data.Value(1_000L), Data.Empty)
+    }
+
+    @Test
+    fun `a rejoining operator audio stays present and keeps the call timer`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+        val operatorMedia = repository.operatorMediaState.test()
+        acceptOperatorMedia(atMs = 1_000, audio = audio(), video = null)
+        val rejoiningAudio = audio(Media.Status.DISCONNECTED)
+
+        acceptOperatorMedia(atMs = 5_000, audio = rejoiningAudio, video = null)
+
+        assertEquals(rejoiningAudio, operatorMedia.values().last().valueOrNull?.audio)
+        assertTrue(OperatorMediaUseCaseImpl(repository).hasAudio)
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(1_000L))
+    }
+
+    @Test
+    fun `a call that plays again after a rejoin keeps its first connect time`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+        acceptOperatorMedia(atMs = 1_000, audio = audio(), video = null)
+        acceptOperatorMedia(atMs = 5_000, audio = audio(Media.Status.DISCONNECTED), video = null)
+
+        acceptOperatorMedia(atMs = 9_000, audio = audio(), video = null)
+
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(1_000L))
+    }
+
+    // In a first join that failed, the audio is DISCONNECTED before it ever played.
+    @Test
+    fun `the call timer starts when the audio first plays, not when a failed join reports it`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+        acceptOperatorMedia(atMs = 1_000, audio = audio(Media.Status.DISCONNECTED), video = null)
+
+        connectedAt.assertValuesOnly(Data.Empty)
+
+        acceptOperatorMedia(atMs = 5_800, audio = audio(), video = null)
+
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(5_800L))
+    }
+
+    @Test
+    fun `the call timer starts with operator video that has no audio`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+
+        acceptOperatorMedia(atMs = 1_000, audio = null, video = mockk())
+
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(1_000L))
+    }
+
+    @Test
+    fun `the call timer starts with operator video while its audio is disconnected`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+
+        acceptOperatorMedia(atMs = 1_000, audio = audio(Media.Status.DISCONNECTED), video = mockk())
+
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(1_000L))
+    }
+
+    @Test
+    fun `a call that never played and ends leaves the call timer unset`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+        acceptOperatorMedia(atMs = 1_000, audio = audio(Media.Status.DISCONNECTED), video = null)
+
+        acceptOperatorMedia(atMs = 9_000, audio = null, video = null)
+
+        connectedAt.assertValuesOnly(Data.Empty)
+    }
+
+    @Test
+    fun `a call that ends after a rejoin clears the call timer`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+        acceptOperatorMedia(atMs = 1_000, audio = audio(), video = null)
+        acceptOperatorMedia(atMs = 5_000, audio = audio(Media.Status.DISCONNECTED), video = null)
+
+        acceptOperatorMedia(atMs = 9_000, audio = null, video = null)
+
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(1_000L), Data.Empty)
+    }
+
+    @Test
+    fun `a rejoining visitor audio stays present but the mute button does not mute or unmute it`() {
+        mockEngagementAndStart()
+        val rejoiningAudio = audio(Media.Status.DISCONNECTED)
+
+        visitorMediaStateUpdateCallbackSlot.captured.accept(visitorMediaState(rejoiningAudio, video = null))
+        ToggleVisitorAudioMediaStateUseCaseImpl(repository)()
+
+        assertEquals(rejoiningAudio, repository.visitorCurrentMediaState?.audio)
+        verify(exactly = 0) { rejoiningAudio.mute() }
+        verify(exactly = 0) { rejoiningAudio.unmute() }
+    }
+
+    @Test
+    fun `a rejoining audio call is still a connecting call for the notification`() {
+        mockEngagementAndStart()
+        acceptOperatorMedia(atMs = 1_000, audio = audio(Media.Status.DISCONNECTED), video = null)
+        visitorMediaStateUpdateCallbackSlot.captured.accept(visitorMediaState(audio(Media.Status.DISCONNECTED), video = null))
+
+        val visitorMedia = requireNotNull(repository.visitorCurrentMediaState)
+        val operatorMedia = requireNotNull(repository.operatorCurrentMediaState)
+        assertEquals(
+            CallNotification(CallNotification.Phase.CONNECTING, MediaDirection.NONE, hasAudio = true),
+            CallNotificationUseCase()(visitorMedia, operatorMedia)
+        )
+    }
+
+    private fun audio(status: Media.Status = Media.Status.PLAYING): Audio = mockk(relaxUnitFun = true) {
+        every { this@mockk.status } returns status
+    }
+
+    private fun visitorMediaState(audio: Audio?, video: Video?): VisitorMediaState = mockk {
+        every { this@mockk.audio } returns audio
+        every { this@mockk.video } returns video
     }
 }

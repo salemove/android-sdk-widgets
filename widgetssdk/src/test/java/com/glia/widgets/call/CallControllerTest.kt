@@ -163,7 +163,11 @@ class CallControllerTest {
 
         callView = mock()
 
-        callController = CallController(
+        callController = createController()
+    }
+
+    private fun createController(): CallController {
+        return CallController(
             inactivityTimeCounter = inactivityTimeCounter,
             connectingTimerCounter = connectingTimerCounter,
             minimizeHandler = minimizeHandler,
@@ -388,7 +392,9 @@ class CallControllerTest {
         override fun getVideo(): Video? = video
     }
 
-    private fun playingAudio(): Audio = mock { on { status } doReturn Media.Status.PLAYING }
+    private fun playingAudio(): Audio = audio(Media.Status.PLAYING)
+
+    private fun audio(status: Media.Status): Audio = mock { on { this.status } doReturn status }
 
     private fun startLiveAudioCall() {
         whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
@@ -528,5 +534,172 @@ class CallControllerTest {
         emitOperatorMedia(operatorState)
 
         verifyOperatorMediaHandled(times = 2)
+    }
+
+    @Test
+    fun `an audio call that ends while the engagement is live keeps the operator and enables chat`() {
+        startLiveAudioCall()
+
+        emitOperatorMedia(audio = null, video = null)
+
+        assertOperatorShownWithoutCall(emittedStates().last())
+        assertScreenKeepsOperator()
+    }
+
+    @Test
+    fun `a video call that ends while the engagement is live keeps the operator and enables chat`() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(MediaType.VIDEO)
+        connectOperator()
+        emitOperatorMedia(audio = playingAudio(), video = mock<Video>())
+
+        emitOperatorMedia(audio = null, video = null)
+
+        assertOperatorShownWithoutCall(emittedStates().last())
+        assertScreenKeepsOperator()
+    }
+
+    @Test
+    fun `an audio call that is disconnected shows the operator with chat and no call controls`() {
+        startLiveAudioCall()
+
+        emitOperatorMedia(audio = audio(Media.Status.DISCONNECTED), video = null)
+        emitVisitorMedia(mediaState(audio(Media.Status.DISCONNECTED), null))
+
+        val state = emittedStates().last()
+        assertOperatorShownWithoutCall(state)
+        assertFalse(state.showCallTimerView())
+        assertFalse(state.isMuted)
+        assertEquals(CallState.ViewState.DISABLE, state.muteButtonViewState)
+        assertEquals(CallState.ViewState.DISABLE, state.speakerButtonViewState)
+        assertScreenKeepsOperator()
+        verifyOperatorMediaHandled(times = 1)
+    }
+
+    @Test
+    fun `a disconnected audio that plays again shows the audio call with its running duration`() {
+        startLiveAudioCall()
+        emitOperatorMedia(audio = audio(Media.Status.DISCONNECTED), video = null)
+        callDuration.onNext(Data.Value("00:40"))
+
+        emitOperatorMedia(audio = playingAudio(), video = null)
+
+        val state = emittedStates().last()
+        assertTrue(state.isAudioCall)
+        assertEquals("00:40", state.callStatus.time)
+        assertEquals(CallState.ViewState.SHOW, state.muteButtonViewState)
+        assertEquals(CallState.ViewState.SHOW, state.speakerButtonViewState)
+        assertScreenKeepsOperator()
+    }
+
+    @Test
+    fun `a video call whose audio is disconnected stays a video call`() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(MediaType.VIDEO)
+        connectOperator()
+        val video = mock<Video>()
+        emitOperatorMedia(audio = playingAudio(), video = video)
+
+        emitOperatorMedia(audio = audio(Media.Status.DISCONNECTED), video = video)
+
+        val states = emittedStates().dropWhile { !it.isVideoCall }
+        assertTrue(states.isNotEmpty())
+        assertTrue(states.all { it.isVideoCall })
+        assertEquals(CallState.ViewState.SHOW, states.last().chatButtonViewState)
+        verify(callView, never()).closeAfterQueueLeft()
+        verify(endEngagementUseCase, never()).invoke()
+    }
+
+    @Test
+    fun `an engagement update after the call ended keeps the operator shown`() {
+        startLiveAudioCall()
+        emitOperatorMedia(audio = null, video = null)
+
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Ongoing(operator)))
+
+        assertOperatorShownWithoutCall(emittedStates().last())
+        assertScreenKeepsOperator()
+    }
+
+    @Test
+    fun `an operator whose audio never connects shows as connected and enables chat`() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(MediaType.AUDIO)
+        connectOperator()
+
+        // Core sends empty media states while the audio fails to connect and rejoins.
+        emitOperatorMedia(audio = null, video = null)
+        emitVisitorMedia(mediaState(audio = null, video = null))
+
+        assertOperatorShownWithoutCall(emittedStates().last())
+        assertScreenKeepsOperator()
+        verifyOperatorMediaHandled(times = 0)
+    }
+
+    @Test
+    fun `the audio connecting late shows the audio call`() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(MediaType.AUDIO)
+        connectOperator()
+        emitOperatorMedia(audio = null, video = null)
+
+        emitOperatorMedia(audio = playingAudio(), video = null)
+
+        val state = emittedStates().last()
+        assertTrue(state.isAudioCall)
+        assertEquals("Ann", state.callStatus.formattedOperatorName)
+        assertEquals(CallState.ViewState.SHOW, state.muteButtonViewState)
+        verifyOperatorMediaHandled(times = 1)
+    }
+
+    @Test
+    fun `the audio coming back after the call ended shows the audio call again`() {
+        startLiveAudioCall()
+        emitOperatorMedia(audio = null, video = null)
+
+        emitOperatorMedia(audio = playingAudio(), video = null)
+
+        val state = emittedStates().last()
+        assertTrue(state.isAudioCall)
+        assertEquals("Ann", state.callStatus.formattedOperatorName)
+        assertEquals(CallState.ViewState.SHOW, state.chatButtonViewState)
+        assertEquals(CallState.ViewState.SHOW, state.muteButtonViewState)
+        verifyOperatorMediaHandled(times = 2)
+    }
+
+    @Test
+    fun `a Call Visualizer call that ends keeps the chat button hidden`() {
+        callController.onDestroy(false)
+        whenever(isCurrentEngagementCallVisualizerUseCase.invoke()) doReturn true
+        callController = createController()
+        startLiveAudioCall()
+
+        emitOperatorMedia(audio = null, video = null)
+
+        val states = emittedStates()
+        assertTrue(states.last().showOperatorNameView())
+        assertTrue(states.all { it.chatButtonViewState == CallState.ViewState.HIDE })
+    }
+
+    private fun assertOperatorShownWithoutCall(state: CallState) {
+        assertEquals("Ann", state.callStatus.formattedOperatorName)
+        assertEquals("https://example.com/ann.png", state.callStatus.operatorProfileImageUrl)
+        assertTrue(state.showOperatorNameView())
+        assertFalse(state.isCallOngoingAndOperatorConnected)
+        assertEquals(CallState.ViewState.SHOW, state.chatButtonViewState)
+    }
+
+    // While an operator is in the engagement, the screen must not show the queue texts or close.
+    private fun assertScreenKeepsOperator() {
+        val statesWithOperator = emittedStates().dropWhile { it.isCallNotOngoing }
+        assertTrue(statesWithOperator.isNotEmpty())
+        assertTrue(statesWithOperator.none { it.isCallNotOngoing || it.showContinueBrowsingView() || it.showCompanyNameView() })
+        assertTrue(statesWithOperator.all { it.isVisible && it.showOperatorNameView() })
+        verify(callView, never()).closeAfterQueueLeft()
+        verify(endEngagementUseCase, never()).invoke()
     }
 }

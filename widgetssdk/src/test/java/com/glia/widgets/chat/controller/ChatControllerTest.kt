@@ -4,6 +4,7 @@ import android.net.Uri
 import com.glia.androidsdk.Engagement
 import com.glia.androidsdk.Operator
 import com.glia.androidsdk.comms.Audio
+import com.glia.androidsdk.comms.Media
 import com.glia.androidsdk.comms.MediaState
 import com.glia.androidsdk.chat.SingleChoiceAttachment
 import com.glia.widgets.chat.ChatContract
@@ -1021,6 +1022,25 @@ class ChatControllerTest {
 
         verify(chatManager, never()).onChatAction(ChatManager.Action.OnMediaUpgradeTimerUpdated("00:39", false))
         verify(chatManager, never()).onChatAction(ChatManager.Action.OnMediaUpgradeCanceled)
+    }
+
+    @Test
+    fun `a disconnected audio adds the call item to the chat only once it plays again`() {
+        loadHistory(hasOlderHistory = false)
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Ongoing(operator)))
+
+        operatorMedia.onNext(operatorMediaState(Media.Status.DISCONNECTED))
+
+        verify(chatManager, never()).onChatAction(any<ChatManager.Action.OnMediaUpgradeStarted>())
+
+        operatorMedia.onNext(operatorMediaState(Media.Status.PLAYING))
+
+        verify(chatManager, times(1)).onChatAction(ChatManager.Action.OnMediaUpgradeStarted(isVideo = false))
+    }
+
+    private fun operatorMediaState(audioStatus: Media.Status): MediaState {
+        val audio: Audio = mock { on { status } doReturn audioStatus }
+        return mock { on { this.audio } doReturn audio }
     }
 
     private fun startCallInChat() {

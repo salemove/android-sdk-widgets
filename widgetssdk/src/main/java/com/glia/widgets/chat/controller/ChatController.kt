@@ -65,6 +65,7 @@ import com.glia.widgets.helper.NetworkState
 import com.glia.widgets.helper.TAG
 import com.glia.widgets.helper.exists
 import com.glia.widgets.helper.formattedName
+import com.glia.widgets.helper.hasConnectedAudio
 import com.glia.widgets.helper.imageUrl
 import com.glia.widgets.internal.dialog.DialogContract
 import com.glia.widgets.internal.dialog.domain.ConfirmationDialogLinksUseCase
@@ -895,7 +896,7 @@ internal class ChatController(
 
     private fun addMediaUpgradeItemToChatItems(operatorMediaState: MediaState) {
         val isVideo = when {
-            operatorMediaState.video == null && operatorMediaState.audio != null -> false
+            operatorMediaState.video == null && operatorMediaState.hasConnectedAudio -> false
             operatorMediaState.video != null -> true
             else -> null
         } ?: return

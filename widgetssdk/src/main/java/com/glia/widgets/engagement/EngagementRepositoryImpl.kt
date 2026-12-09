@@ -25,7 +25,9 @@ import com.glia.androidsdk.queuing.QueueTicket
 import com.glia.widgets.di.GliaCore
 import com.glia.widgets.helper.Data
 import com.glia.widgets.helper.Logger
+import com.glia.widgets.helper.hasConnectedAudio
 import com.glia.widgets.helper.hasMedia
+import com.glia.widgets.helper.hasVideo
 import com.glia.widgets.helper.isAudioOrVideo
 import com.glia.widgets.helper.isCallVisualizer
 import com.glia.widgets.helper.isQueueUnavailable
@@ -605,11 +607,15 @@ internal class EngagementRepositoryImpl(
         _mediaUpgradeOffer.onNext(mediaUpgradeOffer)
     }
 
+    // An audio with status DISCONNECTED stays present: Core is rejoining the call, so the call service and the timer
+    // must keep it. Android does not let the service start again from the background.
     private fun handleOperatorMediaStateUpdate(operatorMediaState: OperatorMediaState) {
         when {
             !operatorMediaState.hasMedia -> _callConnectedAtMs.onNext(Data.Empty)
-            // An upgrade from audio to video is the same call, so it keeps the first connect time.
-            _callConnectedAtMs.value?.hasValue != true -> _callConnectedAtMs.onNext(Data.Value(elapsedRealtimeMs()))
+            // An upgrade from audio to video or a rejoin is the same call, so it keeps the first connect time.
+            _callConnectedAtMs.value?.hasValue == true -> Unit
+            // A first join that failed sends a DISCONNECTED audio that never played, so it does not start the timer.
+            operatorMediaState.hasVideo || operatorMediaState.hasConnectedAudio -> _callConnectedAtMs.onNext(Data.Value(elapsedRealtimeMs()))
         }
         _operatorMediaState.onNext(Data.Value(operatorMediaState))
     }

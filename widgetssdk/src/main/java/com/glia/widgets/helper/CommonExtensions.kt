@@ -19,6 +19,7 @@ import com.glia.androidsdk.chat.AttachmentFile
 import com.glia.androidsdk.chat.ChatMessage
 import com.glia.androidsdk.chat.MessageAttachment
 import com.glia.androidsdk.chat.SingleChoiceAttachment
+import com.glia.androidsdk.comms.Media
 import com.glia.androidsdk.comms.MediaDirection
 import com.glia.androidsdk.comms.MediaQuality
 import com.glia.androidsdk.comms.MediaState
@@ -90,6 +91,9 @@ internal fun ChatMessage.isValid(): Boolean = content.isNotBlank() || attachment
 internal val MediaState.hasAudio: Boolean get() = audio != null
 internal val MediaState.hasVideo: Boolean get() = video != null
 internal val MediaState.hasMedia: Boolean get() = hasAudio || hasVideo
+
+// Core keeps the audio with status DISCONNECTED while it rejoins a dropped call.
+internal val MediaState.hasConnectedAudio: Boolean get() = audio.let { it != null && it.status != Media.Status.DISCONNECTED }
 
 internal val MediaUpgradeOffer.isAudio: Boolean get() = video == MediaDirection.NONE && audio == MediaDirection.TWO_WAY
 internal val MediaUpgradeOffer.isTwoWayVideo: Boolean get() = video == MediaDirection.TWO_WAY

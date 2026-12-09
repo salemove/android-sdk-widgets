@@ -40,6 +40,7 @@ import com.glia.widgets.helper.TAG
 import com.glia.widgets.helper.TimeCounter
 import com.glia.widgets.helper.TimeCounter.RawTimerStatusListener
 import com.glia.widgets.helper.formattedName
+import com.glia.widgets.helper.hasConnectedAudio
 import com.glia.widgets.helper.imageUrl
 import com.glia.widgets.helper.logCallScreenButtonClicked
 import com.glia.widgets.internal.audio.domain.TurnSpeakerphoneUseCase
@@ -417,7 +418,7 @@ internal class CallController(
         Logger.d(TAG, "newOperatorMediaState: $operatorMediaState")
         if (operatorMediaState.video != null) {
             onOperatorMediaStateVideo(operatorMediaState)
-        } else if (operatorMediaState.audio != null) {
+        } else if (operatorMediaState.hasConnectedAudio) {
             onOperatorMediaStateAudio(operatorMediaState)
         } else {
             onOperatorMediaStateUnknown()

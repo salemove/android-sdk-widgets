@@ -124,14 +124,33 @@ internal class ChatManager(
 
     @VisibleForTesting
     fun loadHistory(onHistoryLoaded: (hasHistory: Boolean) -> Unit): Flowable<State> {
-        val historyEvent = if (isAuthenticatedUseCase() || isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) {
-            loadHistoryUseCase()
+        val historyEvent = when {
+            !isAuthenticatedUseCase() && !isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement -> {
+                onHistoryLoaded(false)
+                state.firstOrError()
+            }
+
+            historyLoaded.value == true -> state.firstOrError()
+                .flatMap { current ->
+                    loadHistoryUseCase()
+                        .map { historyResponse -> refreshChatHistory(historyResponse, current) }
+                        .onErrorReturn {
+                            Logger.e(TAG, "Chat history refresh failed, keeping the current chat items", it)
+                            current
+                        }
+                        // reset() replaces State when the engagement ends or the visitor changes; a
+                        // refresh that completes afterwards must not bring the old items back.
+                        .map { refreshed ->
+                            val liveState = state.value
+                            if (liveState == null || liveState === current) refreshed else liveState
+                        }
+                }
+                .doOnSuccess { onHistoryLoaded(it.chatItems.isNotEmpty()) }
+
+            else -> loadHistoryUseCase()
                 .doOnSuccess { historyLoaded.onNext(true) }
                 .zipWith(state.firstOrError(), ::mapChatHistory)
                 .doOnSuccess { onHistoryLoaded(it.chatItems.isNotEmpty()) }
-        } else {
-            onHistoryLoaded(false)
-            state.firstOrError()
         }
 
         return historyEvent.toFlowable()
@@ -210,6 +229,41 @@ internal class ChatManager(
         state.chatItems.addAll(chatItems)
 
         return state
+    }
+
+    /**
+     * Rebuilds the state from a re-fetched transcript when the chat is reopened with a retained,
+     * already-populated state. A sent message is shown under its client id while its transcript
+     * copy carries only the server entry id, so [mapChatHistory]'s id-based dedup cannot match
+     * them and merging would duplicate every sent message. Confirmed items are replaced by their
+     * transcript copies, and their "Delivered" labels are dropped — transcripts do not carry
+     * them; unconfirmed sends (their payloads stay in
+     * [State.messagePreviews] until delivery) and the displayed status rows, which the transcript
+     * never carries, are carried over.
+     */
+    @VisibleForTesting
+    fun refreshChatHistory(historyResponse: ChatHistoryResponse, state: State): State {
+        val refreshedState = State(
+            preEngagementChatItemIds = state.preEngagementChatItemIds,
+            messagePreviews = state.messagePreviews
+        )
+
+        mapChatHistory(historyResponse, refreshedState)
+
+        // Carried ids stay out of chatItemIds: the delivery confirmation and the echo of a carried
+        // send must pass the isNew gates (echo dedup happens via messagePreviews instead).
+        val carriedOverItems = state.chatItems.filter { it.isCarriedOverOnRefresh(state) }
+        refreshedState.chatItems.addAll(carriedOverItems)
+        refreshedState.operatorStatusItem = state.operatorStatusItem?.takeIf(carriedOverItems::contains)
+        refreshedState.mediaUpgradeTimerItem = state.mediaUpgradeTimerItem?.takeIf(carriedOverItems::contains)
+
+        return refreshedState
+    }
+
+    private fun ChatItem.isCarriedOverOnRefresh(state: State): Boolean = when {
+        id in state.messagePreviews -> true
+        this is TapToRetryItem -> messageId in state.messagePreviews
+        else -> this == state.operatorStatusItem || this == state.mediaUpgradeTimerItem
     }
 
     /**
@@ -409,9 +463,9 @@ internal class ChatManager(
     @VisibleForTesting
     fun mapOperatorJoined(action: Action.OperatorJoined, state: State): State = state.apply {
         chatItems -= OperatorStatusItem.Transferring
-        chatItems += action.run {
-            OperatorStatusItem.Joined(operatorFormattedName, operatorImageUrl)
-        }
+        val joinedItem = action.run { OperatorStatusItem.Joined(operatorFormattedName, operatorImageUrl) }
+        operatorStatusItem = joinedItem
+        chatItems += joinedItem
     }
 
     @VisibleForTesting
@@ -490,6 +544,7 @@ internal class ChatManager(
         val loadHistory = historyLoaded.firstElement()
             .filter { !it }
             .flatMap { loadHistoryUseCase().toMaybe() }
+            .doOnSuccess { historyLoaded.onNext(true) }
             .zipWith(state.firstElement(), ::mapChatHistory)
             .subscribe(state::onNext, { Logger.e(TAG, "Chat reload failed", it) }, { Logger.i(TAG, "Chat history is already loaded") })
 

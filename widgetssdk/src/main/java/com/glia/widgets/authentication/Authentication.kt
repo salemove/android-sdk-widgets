@@ -22,6 +22,9 @@ interface Authentication {
     /**
      * Authenticates the visitor.
      *
+     * Fails when the visitor is already authenticated, also after its JWT expired. Use [refresh] to
+     * renew the token. To authenticate another visitor, wait for [deauthenticate] to complete first.
+     *
      * @param jwtToken                JWT token (Direct ID token) for visitor authentication.
      * @param externalAccessToken     An access token that can be used to make authenticated requests
      * to other systems on behalf of the authenticated visitor.
@@ -32,6 +35,7 @@ interface Authentication {
      * <br></br> [GliaWidgetsException.Cause.NETWORK_TIMEOUT] - when request times out due to connection issues
      * <br></br> [GliaWidgetsException.Cause.INTERNAL_ERROR] - when internal error occurs
      * <br></br> [GliaWidgetsException.Cause.AUTHENTICATION_ERROR] - when authentication fails
+     * <br></br> [GliaWidgetsException.Cause.INVALID_INPUT] - when the visitor is already authenticated
      */
     fun authenticate(
         jwtToken: String,

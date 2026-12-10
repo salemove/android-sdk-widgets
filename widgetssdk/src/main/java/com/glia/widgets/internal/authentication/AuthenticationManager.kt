@@ -35,8 +35,12 @@ internal class AuthenticationManager(
     override fun authenticate(jwtToken: String, externalAccessToken: String?, onComplete: OnComplete, onError: OnError) {
         GliaLogger.logMethodUse(Authentication::class, "authenticate")
 
-        onAuthenticationRequestedCallback()
-        Dependencies.destroyControllersAndResetQueueing()
+        // Core refuses to authenticate a visitor that is already authenticated, so its screens stay.
+        // Core is still called below, so the refusal reaches onError.
+        if (!authentication.isAuthenticated) {
+            onAuthenticationRequestedCallback()
+            Dependencies.destroyControllersAndResetQueueing()
+        }
 
         Logger.i(TAG, "Authenticate. Is external access token used: ${externalAccessToken != null}")
         authentication.authenticate(

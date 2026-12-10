@@ -41,6 +41,7 @@ import com.glia.widgets.helper.TimeCounter
 import com.glia.widgets.helper.TimeCounter.RawTimerStatusListener
 import com.glia.widgets.helper.formattedName
 import com.glia.widgets.helper.hasConnectedAudio
+import com.glia.widgets.helper.hasMedia
 import com.glia.widgets.helper.imageUrl
 import com.glia.widgets.helper.logCallScreenButtonClicked
 import com.glia.widgets.internal.audio.domain.TurnSpeakerphoneUseCase
@@ -106,6 +107,10 @@ internal class CallController(
     @Volatile
     private var callDuration: String? = null
 
+    // Not debounced, so it is current when a transfer ends. Null until Core sends the first operator media.
+    @Volatile
+    private var latestOperatorMedia: MediaState? = null
+
     @Volatile
     private var callState: CallState = CallState.initial(isCurrentEngagementCallVisualizerUseCase())
     private var messagesNotSeenHandlerListener: MessagesNotSeenHandlerListener? = null
@@ -157,15 +162,20 @@ internal class CallController(
         var handledOperatorUpdate: Optional<MediaState>? = null
         Flowable.combineLatest(
             visitorMediaUseCase().startWithItem(initialState).map { Optional.of(it) },
-            operatorMediaUseCase().startWithItem(initialState).map { Optional.of(it) }
+            operatorMediaUseCase().doOnNext { latestOperatorMedia = it }.startWithItem(initialState).map { Optional.of(it) }
         ) { visitorState, operatorState ->
             Pair(visitorState, operatorState)
         }.debounce(200, TimeUnit.MILLISECONDS)
+            // Opening the chat starts an Activity and finishes this one, so it runs on the main thread.
+            .observeOn(AndroidSchedulers.mainThread())
             .subscribe { (visitorUpdate, operatorUpdate) ->
                 onNewVisitorMediaState(visitorUpdate.orElse(null))
                 if (operatorUpdate !== handledOperatorUpdate) {
+                    // Core sends a joining or rejoining call as DISCONNECTED audio, so only media that turns empty
+                    // means a call ended. Empty media before any call, like the chat's media before an upgrade, does not.
+                    val isCallEnded = handledOperatorUpdate?.get()?.hasMedia == true && !operatorUpdate.get().hasMedia
                     handledOperatorUpdate = operatorUpdate
-                    onNewOperatorMediaState(operatorUpdate.get())
+                    onNewOperatorMediaState(operatorUpdate.get(), isCallEnded)
                 }
             }.also(disposable::add)
     }
@@ -383,6 +393,10 @@ internal class CallController(
 
     override fun chatButtonClicked() {
         GliaLogger.logCallScreenButtonClicked(ButtonNames.CHAT)
+        openChat()
+    }
+
+    private fun openChat() {
         updateFromCallScreenUseCase(true)
         view?.navigateToChat()
         onDestroy(true)
@@ -413,15 +427,16 @@ internal class CallController(
         flipVisitorCameraUseCase()
     }
 
-    private fun onNewOperatorMediaState(operatorMediaState: MediaState) {
+    private fun onNewOperatorMediaState(operatorMediaState: MediaState, isCallEnded: Boolean) {
         if (!isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) return
         Logger.d(TAG, "newOperatorMediaState: $operatorMediaState")
-        if (operatorMediaState.video != null) {
-            onOperatorMediaStateVideo(operatorMediaState)
-        } else if (operatorMediaState.hasConnectedAudio) {
-            onOperatorMediaStateAudio(operatorMediaState)
-        } else {
-            onOperatorMediaStateUnknown()
+        // During a transfer all operator media comes from the previous operator's call, which ends after the transfer starts.
+        // Only the new operator's pickup ends the transfer, so until then the screen stays on it and the chat does not open.
+        when {
+            operatorMediaState.video == null && !operatorMediaState.hasConnectedAudio -> onOperatorMediaStateUnknown(isCallEnded)
+            callState.isTransferring -> Logger.d(TAG, "newOperatorMediaState: the previous operator's call, ignored")
+            operatorMediaState.video != null -> onOperatorMediaStateVideo(operatorMediaState)
+            else -> onOperatorMediaStateAudio(operatorMediaState)
         }
     }
 
@@ -527,14 +542,16 @@ internal class CallController(
         connectingTimerCounter.stop()
     }
 
-    private fun onOperatorMediaStateUnknown() {
+    private fun onOperatorMediaStateUnknown(isCallEnded: Boolean) {
         Logger.d(TAG, "newOperatorMediaState: null")
-        if (callState.isMediaEngagementStarted) {
+        // A transfer stays until the new operator picks up, as onNewOperatorMediaState explains.
+        if (callState.isMediaEngagementStarted && !callState.isTransferring) {
             emitViewState(callState.backToOngoing())
         }
         if (!connectingTimerCounter.isRunning) {
             connectingTimerCounter.startNew(Constants.CALL_TIMER_DELAY, Constants.CALL_TIMER_INTERVAL_VALUE)
         }
+        if (isCallEnded && !callState.isTransferring) onCallEnded()
     }
 
     private fun onEngagementStateChanged(state: State) {
@@ -558,12 +575,37 @@ internal class CallController(
     }
 
     private fun handleEngagementStateUpdate(state: EngagementUpdateState) {
+        val isTransferEnded = callState.isTransferring &&
+            (state is EngagementUpdateState.OperatorChanged || state is EngagementUpdateState.OperatorConnected)
         when (state) {
             is EngagementUpdateState.Ongoing -> onEngagementOngoing(state.operator)
             is EngagementUpdateState.OperatorChanged -> onOperatorChanged(state.operator)
             is EngagementUpdateState.OperatorConnected -> onOperatorConnected(state.operator)
             EngagementUpdateState.Transferring -> onTransferring()
         }
+        if (isTransferEnded) onTransferEnded()
+    }
+
+    // Core sends a joining or rejoining call as DISCONNECTED audio, so only empty media means the new operator has no call.
+    // The new operator's media may never be sent after the pickup, so this cannot wait for it.
+    private fun onTransferEnded() {
+        if (latestOperatorMedia?.hasMedia == false) onCallEnded()
+    }
+
+    // This controller outlives the call screen, so a later call would show the old speaker choice.
+    // The audio side forgets the choice when the call ends, so only the button is reset here.
+    private fun onCallEnded() {
+        emitViewState(callState.speakerValueChanged(false))
+        openChatAfterCallEnded()
+    }
+
+    // Once the operator's call has ended, the call screen has nothing to show, so it opens the chat as the Chat button does.
+    // Call Visualizer has no chat. Without a view the visitor is not on the call screen,
+    // and opening the chat would mark them as coming from it. Opening the chat releases the view, so it runs only once.
+    private fun openChatAfterCallEnded() {
+        if (view == null || callState.isCallVisualizer) return
+        Logger.i(TAG, "The operator's call ended, opening the chat")
+        openChat()
     }
 
     private fun onEngagementOngoing(operator: Operator) {

@@ -55,6 +55,20 @@ class CallStateTest {
     }
 
     @Test
+    fun `a transfer disables chat`() {
+        val state = audioCallState(isCallVisualizer = false).setTransferring()
+
+        assertEquals(CallState.ViewState.DISABLE, state.chatButtonViewState)
+    }
+
+    @Test
+    fun `a transfer in Call Visualizer keeps the chat button hidden`() {
+        val state = audioCallState(isCallVisualizer = true).setTransferring()
+
+        assertEquals(CallState.ViewState.HIDE, state.chatButtonViewState)
+    }
+
+    @Test
     fun `the call coming back after it ended shows the audio call again`() {
         val state = audioCallState(isCallVisualizer = false)
             .backToOngoing()

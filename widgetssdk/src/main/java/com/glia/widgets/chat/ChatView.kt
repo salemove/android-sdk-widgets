@@ -412,6 +412,10 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
         onMinimizeListener?.onMinimize()
     }
 
+    override fun destroyView() {
+        onEndListener?.onEnd()
+    }
+
     override fun smoothScrollToBottom() {
         if (adapter.itemCount < 1) return
         post { binding.chatRecyclerView.smoothScrollToPosition(adapter.itemCount - 1) }

@@ -26,6 +26,7 @@ internal interface ChatContract {
         fun setView(view: View)
         fun getView(): View?
         fun onDestroy(retain: Boolean)
+        fun closeView()
         fun onRetryClicked(messageId: String)
         fun onGvaButtonClicked(button: GvaButton)
         fun isCallVisualizerOngoing(): Boolean
@@ -76,6 +77,7 @@ internal interface ChatContract {
         fun emitItems(items: List<ChatItem>)
         fun backToCall()
         fun minimizeView()
+        fun destroyView()
         fun smoothScrollToBottom()
         fun scrollToBottomImmediate()
         fun fileDownloadError()

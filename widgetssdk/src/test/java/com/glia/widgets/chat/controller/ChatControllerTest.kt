@@ -77,6 +77,7 @@ import io.reactivex.rxjava3.subjects.SingleSubject
 import io.reactivex.rxjava3.processors.BehaviorProcessor
 import io.reactivex.rxjava3.processors.PublishProcessor
 import io.reactivex.rxjava3.schedulers.Schedulers
+import io.reactivex.rxjava3.schedulers.TestScheduler
 import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertFalse
 import junit.framework.TestCase.assertTrue
@@ -1068,5 +1069,25 @@ class ChatControllerTest {
         val captor = argumentCaptor<ChatState>()
         verify(chatView, atLeastOnce()).emitState(captor.capture())
         return captor.lastValue
+    }
+
+    @Test
+    fun `closeView closes the view on the main thread even when the controller is destroyed first`() {
+        val mainThread = TestScheduler()
+        RxAndroidPlugins.setMainThreadSchedulerHandler { mainThread }
+
+        chatController.closeView()
+        chatController.onDestroy(false)
+        verify(chatView, never()).destroyView()
+
+        mainThread.triggerActions()
+        verify(chatView, times(1)).destroyView()
+    }
+
+    @Test
+    fun `onDestroy never closes the view`() {
+        chatController.onDestroy(false)
+
+        verify(chatView, never()).destroyView()
     }
 }

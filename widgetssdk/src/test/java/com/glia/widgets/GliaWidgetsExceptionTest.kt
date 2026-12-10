@@ -24,10 +24,20 @@ class GliaWidgetsExceptionTest {
             val expectedCause = when (coreCause) {
                 // ALREADY_INITIALIZED is intentionally not exposed in the Widgets API - it is reported as INVALID_INPUT
                 GliaException.Cause.ALREADY_INITIALIZED -> GliaWidgetsException.Cause.INVALID_INPUT
+                // ALREADY_AUTHENTICATED is intentionally not exposed in the Widgets API - it is reported as INVALID_INPUT
+                GliaException.Cause.ALREADY_AUTHENTICATED -> GliaWidgetsException.Cause.INVALID_INPUT
                 else -> GliaWidgetsException.Cause.valueOf(coreCause.name)
             }
             assertEquals(expectedCause, widgetsException.gliaCause)
         }
+    }
+
+    @Test
+    fun toWidgetsType_withAlreadyAuthenticated_returnsInvalidInputWithCoreMessage() {
+        val widgetsException = GliaException("Visitor is already authenticated", GliaException.Cause.ALREADY_AUTHENTICATED).toWidgetsType()
+
+        assertEquals("Visitor is already authenticated", widgetsException.debugMessage)
+        assertEquals(GliaWidgetsException.Cause.INVALID_INPUT, widgetsException.gliaCause)
     }
 
     @Test

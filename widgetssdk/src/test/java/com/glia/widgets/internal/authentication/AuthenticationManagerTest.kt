@@ -5,6 +5,7 @@ import android.mock
 import android.runOnCoreThread
 import android.unMock
 import com.glia.androidsdk.GliaException
+import com.glia.widgets.GliaWidgetsException
 import com.glia.widgets.authentication.Authentication
 import com.glia.widgets.callbacks.OnComplete
 import com.glia.widgets.callbacks.OnError
@@ -19,6 +20,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
 import io.reactivex.rxjava3.schedulers.TestScheduler
 import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertTrue
@@ -57,6 +59,7 @@ internal class AuthenticationManagerTest {
         every { Dependencies.repositoryFactory.secureConversationsRepository } returns secureConversationsRepository
         every { Dependencies.repositoryFactory.engagementRepository } returns engagementRepository
         every { Dependencies.controllerFactory.pushClickHandlerController } returns pushClickHandlerController
+        every { coreAuthentication.isAuthenticated } returns false
 
         authenticationManager = AuthenticationManager(coreAuthentication, { authenticationRequests++ }, mainScheduler)
     }
@@ -200,6 +203,45 @@ internal class AuthenticationManagerTest {
         verify(exactly = 0) { onComplete.onComplete() }
 
         verify { onError.onError(any()) }
+    }
+
+    @Test
+    fun `authenticate of an anonymous visitor tears the screens down before it calls Core`() {
+        every { Dependencies.destroyControllersAndResetQueueing() } just Runs
+
+        authenticationManager.authenticate("token", "external", mockk(relaxUnitFun = true), mockk(relaxUnitFun = true))
+
+        assertEquals(1, authenticationRequests)
+        verifyOrder {
+            Dependencies.destroyControllersAndResetQueueing()
+            coreAuthentication.authenticate("token", "external", any(), any())
+        }
+    }
+
+    @Test
+    fun `authenticate of a logged-in visitor tears nothing down and reports Core's refusal as invalid input`() {
+        every { coreAuthentication.isAuthenticated } returns true
+        every { Dependencies.destroyControllersAndResetQueueing() } just Runs
+        val onComplete = mockk<OnComplete>(relaxUnitFun = true)
+        val onError = mockk<OnError>(relaxUnitFun = true)
+        val onFailureSlot = slot<(GliaException) -> Unit>()
+        val error = slot<GliaWidgetsException>()
+        every { onError.onError(capture(error)) } just Runs
+
+        authenticationManager.authenticate("token", "external", onComplete, onError)
+
+        assertEquals(0, authenticationRequests)
+        verify(exactly = 0) { Dependencies.destroyControllersAndResetQueueing() }
+        verify(exactly = 1) { coreAuthentication.authenticate("token", "external", any(), capture(onFailureSlot)) }
+
+        onFailureSlot.captured(GliaException("Visitor is already authenticated", GliaException.Cause.ALREADY_AUTHENTICATED))
+
+        verify(exactly = 1) { onError.onError(any()) }
+        assertEquals("Visitor is already authenticated", error.captured.debugMessage)
+        assertEquals(GliaWidgetsException.Cause.INVALID_INPUT.name, error.captured.gliaCause.name)
+        verify(exactly = 1) { pushClickHandlerController.onAuthenticationAttempt() }
+        verify(exactly = 0) { onComplete.onComplete() }
+        verify(exactly = 0) { secureConversationsRepository.subscribe() }
     }
 
     @Test

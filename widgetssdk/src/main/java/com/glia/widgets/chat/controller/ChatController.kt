@@ -399,6 +399,12 @@ internal class ChatController(
         throw RuntimeException("no op")
     }
 
+    override fun closeView() {
+        // Keep the view here, because onDestroy may drop it before the main thread runs this.
+        val view: ChatContract.View = synchronized(this) { view } ?: return
+        AndroidSchedulers.mainThread().scheduleDirect { view.destroyView() }
+    }
+
     override fun onPause() {
         GliaLogger.i(LogEvents.CHAT_SCREEN_CLOSED)
         setChatScreenOpenUseCase(false)

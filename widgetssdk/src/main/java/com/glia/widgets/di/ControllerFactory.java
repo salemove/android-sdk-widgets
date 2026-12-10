@@ -227,6 +227,10 @@ public class ControllerFactory {
 
     public void destroyControllersForAuthentication() {
         destroyCallController();
+        // The open chat screen keeps this controller, so close it, or it would show no new messages.
+        if (retainedChatController != null) {
+            retainedChatController.closeView();
+        }
         destroyChatController();
         messagesNotSeenHandler.onDestroy();
     }

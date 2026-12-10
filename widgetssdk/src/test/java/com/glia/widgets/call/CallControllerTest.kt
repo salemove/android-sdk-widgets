@@ -410,6 +410,14 @@ class CallControllerTest {
         emitOperatorMedia(audio = playingAudio(), video = null)
     }
 
+    private fun startLiveVideoCall() {
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn true
+        callController.setView(callView)
+        startQueuedCall(MediaType.VIDEO)
+        connectOperator()
+        emitOperatorMedia(audio = playingAudio(), video = mock<Video>())
+    }
+
     // Stopping the connecting timer is the operator media handler's last step for an audio or video call.
     private fun verifyOperatorMediaHandled(times: Int) {
         verify(connectingTimerCounter, times(times)).stop()
@@ -648,6 +656,82 @@ class CallControllerTest {
 
         assertTrue(emittedStates().last().isTransferring)
         verifyChatNotOpened()
+    }
+
+    @Test
+    fun `the previous operator's video stopping during a transfer keeps the transferring status`() {
+        startLiveVideoCall()
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Transferring))
+
+        emitOperatorMedia(audio = playingAudio(), video = null)
+
+        val statesSinceTransfer = emittedStates().dropWhile { !it.isTransferring }
+        assertTrue(statesSinceTransfer.isNotEmpty())
+        assertTrue(statesSinceTransfer.all { it.isTransferring })
+        assertEquals(CallState.ViewState.DISABLE, statesSinceTransfer.last().chatButtonViewState)
+        verifyChatNotOpened()
+    }
+
+    @Test
+    fun `the previous operator's video during a transfer keeps the transferring status`() {
+        startLiveVideoCall()
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Transferring))
+        emitOperatorMedia(audio = playingAudio(), video = null)
+
+        emitOperatorMedia(audio = playingAudio(), video = mock<Video>())
+
+        assertTrue(emittedStates().dropWhile { !it.isTransferring }.all { it.isTransferring })
+        verifyChatNotOpened()
+    }
+
+    @Test
+    fun `the new operator's audio after a video transfer shows the audio call`() {
+        startLiveVideoCall()
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Transferring))
+        val audioOnly = mediaState(audio = playingAudio(), video = null)
+        emitOperatorMedia(audioOnly)
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.OperatorChanged(newOperator)))
+
+        // The new call's media can look like the previous operator's media that was ignored.
+        emitOperatorMedia(audioOnly)
+
+        val state = emittedStates().last()
+        assertTrue(state.isAudioCall)
+        assertEquals("Bob", state.callStatus.formattedOperatorName)
+        assertEquals("https://example.com/bob.png", state.callStatus.operatorProfileImageUrl)
+        assertEquals(CallState.ViewState.SHOW, state.chatButtonViewState)
+        verifyChatNotOpened()
+    }
+
+    @Test
+    fun `the previous operator's call ending during a video transfer does not open the chat`() {
+        startLiveVideoCall()
+        callController.onSpeakerButtonPressed()
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Transferring))
+        emitOperatorMedia(audio = playingAudio(), video = null)
+
+        emitOperatorMedia(audio = null, video = null)
+
+        val state = emittedStates().last()
+        assertTrue(state.isTransferring)
+        assertTrue(state.isSpeakerOn)
+        verify(turnSpeakerphoneUseCase, times(1)).invoke(any())
+        verifyChatNotOpened()
+    }
+
+    @Test
+    fun `a video transfer that ends with no operator media opens the chat`() {
+        startLiveVideoCall()
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.Transferring))
+        emitOperatorMedia(audio = playingAudio(), video = null)
+
+        // The pickup arrives before the debounced empty media is handled.
+        operatorMedia.onNext(mediaState(audio = null, video = null))
+        engagementState.onNext(State.Update(mock(), EngagementUpdateState.OperatorChanged(newOperator)))
+
+        verifyChatOpened()
+        computationScheduler.advanceTimeBy(200, TimeUnit.MILLISECONDS)
+        verifyChatOpened()
     }
 
     @Test

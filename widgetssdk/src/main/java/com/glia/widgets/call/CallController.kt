@@ -430,12 +430,13 @@ internal class CallController(
     private fun onNewOperatorMediaState(operatorMediaState: MediaState, isCallEnded: Boolean) {
         if (!isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) return
         Logger.d(TAG, "newOperatorMediaState: $operatorMediaState")
-        if (operatorMediaState.video != null) {
-            onOperatorMediaStateVideo(operatorMediaState)
-        } else if (operatorMediaState.hasConnectedAudio) {
-            onOperatorMediaStateAudio(operatorMediaState)
-        } else {
-            onOperatorMediaStateUnknown(isCallEnded)
+        // During a transfer all operator media comes from the previous operator's call, which ends after the transfer starts.
+        // Only the new operator's pickup ends the transfer, so until then the screen stays on it and the chat does not open.
+        when {
+            operatorMediaState.video == null && !operatorMediaState.hasConnectedAudio -> onOperatorMediaStateUnknown(isCallEnded)
+            callState.isTransferring -> Logger.d(TAG, "newOperatorMediaState: the previous operator's call, ignored")
+            operatorMediaState.video != null -> onOperatorMediaStateVideo(operatorMediaState)
+            else -> onOperatorMediaStateAudio(operatorMediaState)
         }
     }
 
@@ -543,8 +544,7 @@ internal class CallController(
 
     private fun onOperatorMediaStateUnknown(isCallEnded: Boolean) {
         Logger.d(TAG, "newOperatorMediaState: null")
-        // The previous operator's call ends during a transfer, often after the transfer started.
-        // Only the new operator or their media ends the transfer, so the screen stays on it and the chat does not open.
+        // A transfer stays until the new operator picks up, as onNewOperatorMediaState explains.
         if (callState.isMediaEngagementStarted && !callState.isTransferring) {
             emitViewState(callState.backToOngoing())
         }

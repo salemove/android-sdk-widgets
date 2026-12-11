@@ -5,7 +5,6 @@ import androidx.annotation.Nullable;
 
 import com.glia.androidsdk.comms.Media;
 import com.glia.androidsdk.comms.MediaState;
-import com.glia.androidsdk.comms.Video;
 import com.glia.widgets.engagement.MediaType;
 import com.glia.widgets.helper.Logger;
 import com.glia.widgets.view.floatingvisitorvideoview.FloatingVisitorVideoContract.FlipButtonState;
@@ -81,7 +80,8 @@ class CallState {
             isOnHold == callState.isOnHold &&
             isOnlyTimeChanged == callState.isOnlyTimeChanged &&
             isCallVisualizer == callState.isCallVisualizer &&
-            flipButtonState == callState.flipButtonState;
+            flipButtonState == callState.flipButtonState &&
+            isMediaQualityPoor == callState.isMediaQualityPoor;
     }
 
     @Override
@@ -89,11 +89,12 @@ class CallState {
         return Objects.hash(integratorCallStarted, isVisible, messagesNotSeen,
             callStatus, landscapeLayoutControlsVisible, isMuted, hasVideo,
             requestedMediaType, isSpeakerOn, isOnHold, isOnlyTimeChanged,
-            isCallVisualizer, flipButtonState);
+            isCallVisualizer, flipButtonState, isMediaQualityPoor);
     }
 
     public boolean showOperatorStatusView() {
-        return isCallNotOngoing() || isCallOngoingAndOperatorIsConnecting() || isAudioCall() || showOnHold() || isTransferring();
+        return isCallNotOngoing() || isCallOngoingAndOperatorIsConnecting() || isAudioCall() || showOnHold() || isTransferring() ||
+            isVideoCallAndOperatorVideoIs(Media.Status.PAUSED);
     }
 
     public boolean isMediaEngagementStarted() {
@@ -124,13 +125,8 @@ class CallState {
         return callStatus instanceof CallStatus.EngagementOngoingVideoCallStarted && isVisitorVideoAvailable();
     }
 
-    public boolean isVideoCallAndOperatorVideoIsConnected() {
-        if (isVideoCall() && isOperatorVideoAvailable()) {
-            Video operatorVideo = callStatus.getOperatorMediaState().getVideo();
-            return operatorVideo.getStatus() == Media.Status.PLAYING || operatorVideo.getStatus() == Media.Status.PAUSED;
-        } else {
-            return false;
-        }
+    private boolean isVideoCallAndOperatorVideoIs(Media.Status status) {
+        return isVideoCall() && isOperatorVideoAvailable() && callStatus.getOperatorMediaState().getVideo().getStatus() == status;
     }
 
     public boolean isAudioCall() {
@@ -396,6 +392,11 @@ class CallState {
         return is2WayVideoCall() && !showOnHold();
     }
 
+    // On hold Core stops the camera, but the visitor video still reports PLAYING.
+    public boolean isVideoButtonActivated() {
+        return hasVideo && !showOnHold();
+    }
+
     public ViewState getSpeakerButtonViewState() {
         if (isCallVisualizer) {
             return ViewState.HIDE;
@@ -409,7 +410,7 @@ class CallState {
     public ViewState getChatButtonViewState() {
         if (isCallVisualizer) {
             return ViewState.HIDE;
-        } else if (isAudioCall() || isVideoCall() || is2WayVideoCall()) {
+        } else if (isMediaEngagementStarted() && !isTransferring()) {
             return ViewState.SHOW;
         } else {
             return ViewState.DISABLE;
@@ -424,16 +425,17 @@ class CallState {
         return isVisible && isVisitorVideoPlaying(callStatus.getVisitorMediaState());
     }
 
+    // A paused video renders as a black box, so the operator status view shows the avatar instead.
     public boolean showOperatorVideo() {
-        return isVisible && isVideoCallAndOperatorVideoIsConnected() && !showOnHold();
+        return isVisible && isVideoCallAndOperatorVideoIs(Media.Status.PLAYING) && !showOnHold();
     }
 
     public boolean showContinueBrowsingView() {
-        return isCallOngoingAndOperatorIsConnecting() || isCallNotOngoing() || showOnHold();
+        return isCallNotOngoing() || showOnHold();
     }
 
     public boolean showOperatorNameView() {
-        return isCallOngoingAndOperatorConnected() || isTransferring();
+        return isCallOngoingAndOperatorConnected() || isCallOngoingAndOperatorIsConnecting() || isTransferring();
     }
 
     public boolean showCompanyNameView() {
@@ -441,7 +443,7 @@ class CallState {
     }
 
     public boolean showOperatorStatusViewRippleAnimation() {
-        return isCallNotOngoing() || isCallOngoingAndOperatorIsConnecting() || isTransferring();
+        return isCallNotOngoing() || isTransferring();
     }
 
     public boolean showOnHold() {
@@ -464,10 +466,12 @@ class CallState {
             visitorMediaState.getVideo().getStatus() == Media.Status.PLAYING;
     }
 
+    // Only paused audio is muted. No audio means no call yet, for example while queued.
+    // A disconnected audio is not muted either: Core keeps it while it rejoins a dropped call.
     private boolean isMuted(MediaState visitorMediaState) {
-        return visitorMediaState == null ||
-            visitorMediaState.getAudio() == null ||
-            visitorMediaState.getAudio().getStatus() != Media.Status.PLAYING;
+        return visitorMediaState != null &&
+            visitorMediaState.getAudio() != null &&
+            visitorMediaState.getAudio().getStatus() == Media.Status.PAUSED;
     }
 
     public CallState initCall(@Nullable MediaType requestedMediaType) {

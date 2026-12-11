@@ -92,6 +92,28 @@ class DialogManagerTest {
     }
 
     @Test
+    fun removeByType_dismissCurrent_ifCurrentHasThatType() {
+        fillDialogStack(DialogState.MediaUpgrade(mock()), DialogState.VisitorCode)
+        manager.remove(DialogState.MediaUpgrade::class)
+        verify(managerCallback).emitDialog(eq(DialogState.None))
+        verify(managerCallback).emitDialog(eq(DialogState.VisitorCode))
+        assertEquals(DialogState.VisitorCode, manager.currentDialogState)
+        verifyNoMoreInteractions(managerCallback)
+    }
+
+    @Test
+    fun removeByType_dropFromQueue_ifCurrentHasAnotherType() {
+        fillDialogStack(DialogState.VisitorCode, DialogState.MediaUpgrade(mock()))
+        manager.remove(DialogState.MediaUpgrade::class)
+        verify(managerCallback, never()).emitDialog(anyOrNull())
+
+        manager.dismissCurrent()
+        verify(managerCallback).emitDialog(eq(DialogState.None))
+        assertEquals(DialogState.None, manager.currentDialogState)
+        verifyNoMoreInteractions(managerCallback)
+    }
+
+    @Test
     fun add_emmitCallback_ifStackIsEmpty() {
         manager.add(DialogState.OverlayPermission)
         verify(managerCallback).emitDialog(eq(DialogState.OverlayPermission))

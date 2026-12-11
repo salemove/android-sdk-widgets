@@ -48,32 +48,11 @@ class GliaWidgetsConfigMapperTest {
             .toCoreType()
     }
 
-    @Test(expected = GliaWidgetsException::class)
-    fun `toCoreType fails when both regions are present`() {
-        GliaWidgetsConfig.Builder()
-            .setSiteId("SiteId")
-            .setRegion(Region.US)
-            .setRegion(GliaWidgetsConfig.Regions.US)
-            .setContext(mockContext())
-            .build()
-            .toCoreType()
-    }
-
-    @Test(expected = GliaWidgetsException::class)
-    fun `toCoreType fails when provided incorrect string region`() {
-        GliaWidgetsConfig.Builder()
-            .setSiteId("SiteId")
-            .setRegion("beta")
-            .setContext(mockContext())
-            .build()
-            .toCoreType()
-    }
-
     @Test
     fun `toCoreType succeeds when all required fields are present`() {
         val coreConfig = GliaWidgetsConfig.Builder()
             .setSiteId("SiteId")
-            .setRegion(Region.Beta)
+            .setRegion(Region.Custom("beta"))
             .setContext(mockContext())
             .build()
             .toCoreType()

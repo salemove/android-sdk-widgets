@@ -1,7 +1,5 @@
 package com.glia.widgets
 
-import android.app.Application
-import android.content.Intent
 import com.glia.androidsdk.GliaException
 import com.glia.androidsdk.RequestCallback
 import com.glia.telemetry_lib.GliaLogger
@@ -12,7 +10,7 @@ import com.glia.widgets.callbacks.OnError
 import com.glia.widgets.callbacks.OnResult
 import com.glia.widgets.chat.adapter.CustomCardAdapter
 import com.glia.widgets.chat.adapter.WebViewCardAdapter
-import com.glia.widgets.core.callvisualizer.domain.CallVisualizer
+import com.glia.widgets.callvisualizer.CallVisualizer
 import com.glia.widgets.di.Dependencies
 import com.glia.widgets.di.Dependencies.callVisualizerManager
 import com.glia.widgets.di.Dependencies.configurationManager
@@ -21,6 +19,7 @@ import com.glia.widgets.di.Dependencies.engagementLauncher
 import com.glia.widgets.di.Dependencies.entryWidget
 import com.glia.widgets.di.Dependencies.getAuthenticationManager
 import com.glia.widgets.di.Dependencies.gliaCore
+import com.glia.widgets.di.Dependencies.lifecycleEvents
 import com.glia.widgets.di.Dependencies.liveObservation
 import com.glia.widgets.di.Dependencies.pushNotifications
 import com.glia.widgets.di.Dependencies.repositoryFactory
@@ -29,9 +28,9 @@ import com.glia.widgets.di.Dependencies.useCaseFactory
 import com.glia.widgets.entrywidget.EntryWidget
 import com.glia.widgets.fcm.PushNotifications
 import com.glia.widgets.helper.Logger
-import com.glia.widgets.internal.authentication.toCoreType
-import com.glia.widgets.internal.authentication.toWidgetsType
+import com.glia.widgets.helper.runIntegratorCallback
 import com.glia.widgets.launcher.EngagementLauncher
+import com.glia.widgets.lifecycle.OnLifecycleEvent
 import com.glia.widgets.liveobservation.LiveObservation
 import com.glia.widgets.queue.Queue
 import com.glia.widgets.queue.toWidgetsType
@@ -113,55 +112,6 @@ object GliaWidgets {
     }
 
     /**
-     * This method is obsolete and no longer required.
-     * It is safe to remove calls to this method.
-     *
-     * @param application the application where it is initialized
-     * @throws GliaWidgetsException with [GliaWidgetsException.Cause]
-     */
-    @Deprecated("No longer required to call this method")
-    @JvmStatic
-    @Synchronized
-    fun onAppCreate(application: Application) {
-        GliaLogger.logDeprecatedApiUse(SdkType.WIDGETS_SDK, GliaWidgets::class, "onAppCreate")
-        try {
-            Dependencies.onAppCreate(application)
-        } catch (gliaException: GliaException) {
-            throw gliaException.toWidgetsType()
-        }
-        setupRxErrorHandler()
-        Logger.d(TAG, "onAppCreate")
-    }
-
-    /**
-     * Initializes the Glia Widgets SDK using [GliaWidgetsConfig] without initialization callbacks.
-     *
-     * [GliaWidgets.isInitialized] returns `true` as soon as this method returns, so SDK-dependent
-     * actions can be performed immediately, but full initialization is not guaranteed - it
-     * completes asynchronously and its result is not reported back to the caller.
-     * [GliaWidgets.isInitialized] turns `false` again if initialization fails.
-     * Use the overload with [OnComplete] and [OnError] callbacks to be notified about the actual result.
-     *
-     * @param gliaWidgetsConfig Glia configuration
-     * @throws GliaWidgetsException with cause [GliaWidgetsException.Cause.INVALID_INPUT] when
-     * the provided configuration is invalid, or when the SDK is already initialized or
-     * initialization is already in progress
-     */
-    @JvmStatic
-    @Synchronized
-    @Deprecated(
-        message = "Use init(gliaWidgetsConfig, onComplete, onError) to be notified when initialization completes or fails",
-        replaceWith = ReplaceWith(
-            expression = "GliaWidgets.init(gliaWidgetsConfig, onComplete, onError)",
-            "com.glia.widgets.GliaWidgets"
-        )
-    )
-    fun init(gliaWidgetsConfig: GliaWidgetsConfig) {
-        GliaLogger.logDeprecatedApiUse(SdkType.WIDGETS_SDK, GliaWidgets::class, "init")
-        Dependencies.onSdkInit(gliaWidgetsConfig)
-    }
-
-    /**
      * Initializes the Glia Widgets SDK using [GliaWidgetsConfig].
      *
      * Initialization completes asynchronously. Exactly one of the callbacks is invoked when it
@@ -228,10 +178,10 @@ object GliaWidgets {
         GliaLogger.logMethodUse(GliaWidgets::class, "getQueues")
         gliaCore().getQueues(
             onResult = { queues ->
-                onResult.onResult(queues.toWidgetsType())
+                runIntegratorCallback { onResult.onResult(queues.toWidgetsType()) }
             },
             onError = {
-                onError?.onError(it.toWidgetsType("Failed to get queues"))
+                runIntegratorCallback { onError?.onError(it.toWidgetsType("Failed to get queues")) }
             }
         )
     }
@@ -239,18 +189,20 @@ object GliaWidgets {
     /**
      * Retrieves an instance of [EngagementLauncher].
      *
-     * @param queueIds A list of queue IDs to be used for the engagement launcher.
-     * When empty or invalid, the default queues will be used.
+     * @param queueId The ID of the queue to use for the engagement launcher.
+     * When null, invalid or not one of the site's queues, the site's default queue is used.
+     * With several default queues, the one with the lowest ID is used.
      * @return An instance of [EngagementLauncher].
      * @throws GliaWidgetsException with the [GliaWidgetsException.Cause.INVALID_INPUT] if the SDK is not initialized.
      */
     @Synchronized
     @JvmStatic
-    fun getEngagementLauncher(queueIds: List<String>): EngagementLauncher {
+    @JvmOverloads
+    fun getEngagementLauncher(queueId: String? = null): EngagementLauncher {
         GliaLogger.logMethodUse(GliaWidgets::class, "getEngagementLauncher")
         Logger.i(TAG, "Returning an Engagement Launcher")
         try {
-            setupQueueIds(queueIds)
+            setupQueueId(queueId)
             return engagementLauncher
         } catch (gliaException: GliaException) {
             throw gliaException.toWidgetsType()
@@ -260,67 +212,24 @@ object GliaWidgets {
     /**
      * Retrieves an instance of [EntryWidget].
      *
-     * @param queueIds A list of queue IDs to be used for the entry widget.
-     * When empty or invalid, the default queues will be used.
+     * Before the SDK is initialized, the widget shows that the SDK is not initialized instead of the engagement options.
+     *
+     * @param queueId The ID of the queue to use for the entry widget.
+     * When null, invalid or not one of the site's queues, the site's default queue is used.
+     * With several default queues, the one with the lowest ID is used.
      * @return An instance of [EntryWidget].
-     * @throws GliaWidgetsException with the [GliaWidgetsException.Cause.INVALID_INPUT] if the SDK is not initialized.
      */
     @Synchronized
     @JvmStatic
-    fun getEntryWidget(queueIds: List<String>): EntryWidget {
+    @JvmOverloads
+    fun getEntryWidget(queueId: String? = null): EntryWidget {
         GliaLogger.logMethodUse(GliaWidgets::class, "getEntryWidget")
         if (!gliaCore().isInitialized) {
             Logger.e(TAG, "Attempt to get EntryWidget before SDK initialization")
         }
 
-        try {
-            setupQueueIds(queueIds)
-            return entryWidget
-        } catch (gliaException: GliaException) {
-            throw gliaException.toWidgetsType()
-        }
-    }
-
-    /**
-     * Accepts permissions request results.
-     *
-     *
-     * Some functionalities, for example Video or Audio calls, require to request [runtime permissions](https://developer.android.com/reference/androidx/core/app/ActivityCompat?hl=en#requestPermissions(android.app.Activity,java.lang.String[],int)).
-     * The results of such request is passed to your activity's [onRequestPermissionsResult()](https://developer.android.com/reference/androidx/core/app/ActivityCompat.OnRequestPermissionsResultCallback?hl=en#onRequestPermissionsResult(int,java.lang.String[],int[])) function.
-     *
-     * Your activity in turn must call this method to pass the results of the request to Glia SDK.
-     *
-     *
-     * This method is no-op for other non-Glia triggered results.
-     *
-     */
-    @Deprecated("This method is no longer required, as all the required permissions are now managed internally.")
-    @JvmStatic
-    fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
-        // no op
-    }
-
-    /**
-     * Accepts permissions request results.
-     *
-     * Some functionalities, for example Video or Audio calls, require to request [runtime permissions](https://developer.android.com/reference/androidx/core/app/ActivityCompat?hl=en#requestPermissions(android.app.Activity,java.lang.String[],int)).
-     * The results of such request is passed to your activity's [onRequestPermissionsResult()](https://developer.android.com/reference/androidx/core/app/ActivityCompat.OnRequestPermissionsResultCallback?hl=en#onRequestPermissionsResult(int,java.lang.String[],int[])) function.
-     *
-     * Your activity in turn must call this method to pass the results of the request to Glia SDK.
-     *
-     * This method is no-op for other non-Glia triggered results.
-     *
-     */
-    @Deprecated("This method is no longer required, as required activity results are now managed internally.")
-    @JvmStatic
-    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        GliaLogger.logDeprecatedApiUse(SdkType.WIDGETS_SDK, GliaWidgets::class, "onActivityResult")
-        Logger.d(TAG, "onActivityResult")
-        try {
-            repositoryFactory.engagementRepository.onActivityResult(requestCode, resultCode, data)
-        } catch (gliaException: GliaException) {
-            throw gliaException.toWidgetsType()
-        }
+        configurationManager.setQueueId(queueId)
+        return entryWidget
     }
 
     /**
@@ -338,9 +247,9 @@ object GliaWidgets {
             RequestCallback { visitorInfo: com.glia.androidsdk.visitor.VisitorInfo?,
                               error: GliaException? ->
                 if (error != null || visitorInfo == null) {
-                    onError?.onError(error.toWidgetsType("Failed to get visitor info"))
+                    runIntegratorCallback { onError?.onError(error.toWidgetsType("Failed to get visitor info")) }
                 } else {
-                    onResult.onResult(VisitorInfo(visitorInfo))
+                    runIntegratorCallback { onResult.onResult(VisitorInfo(visitorInfo)) }
                 }
             }
 
@@ -365,21 +274,46 @@ object GliaWidgets {
         val updateCallback =
             Consumer { error: GliaException? ->
                 if (error == null) {
-                    onComplete.onComplete()
+                    runIntegratorCallback { onComplete.onComplete() }
                 } else {
-                    onError.onError(error.toWidgetsType())
+                    runIntegratorCallback { onError.onError(error.toWidgetsType()) }
                 }
             }
         gliaCore().updateVisitorInfo(visitorInfoUpdateRequest.toCoreType(), updateCallback)
     }
 
     /**
+     * Clears everything the SDK knows about the current visitor and starts over with a new anonymous one.
+     *
+     * Leaves the queue or ends the ongoing engagement and closes its UI without a survey, de-authenticates
+     * the visitor, unsubscribes them from Secure Conversations push notifications and clears the visitor
+     * session. Steps that need the network are best-effort: without a connection they are only logged, the
+     * visitor is still de-authenticated and cleared locally, and a new anonymous visitor is created once the
+     * network is back. Does nothing if the SDK is not initialized. Has no callback and never throws.
+     */
+    @JvmStatic
+    fun clearVisitorData() {
+        GliaLogger.logMethodUse(GliaWidgets::class, "clearVisitorData")
+        if (!gliaCore().isInitialized) {
+            Logger.w(TAG, "Attempt to clear visitor data before SDK initialization")
+            return
+        }
+        Logger.i(TAG, "Clear visitor data")
+        // Local state goes first and does not depend on the network, so the visitor's data is gone
+        // from Widgets whatever Core manages to do. Core ends the engagement and unsubscribes pushes.
+        destroyControllersAndResetEngagementData()
+        repositoryFactory.secureConversationsRepository.unsubscribeAndResetData()
+        gliaCore().clearVisitorSession(stopPushNotifications = true)
+    }
+
+    /**
      * Clears visitor session
      * @throws GliaWidgetsException with [GliaWidgetsException.Cause]
      */
+    @Deprecated("Use clearVisitorData()", ReplaceWith("GliaWidgets.clearVisitorData()"))
     @JvmStatic
     fun clearVisitorSession() {
-        GliaLogger.logMethodUse(GliaWidgets::class, "clearVisitorSession")
+        GliaLogger.logDeprecatedApiUse(SdkType.WIDGETS_SDK, GliaWidgets::class, "clearVisitorSession")
         Logger.i(TAG, "Clear visitor session")
         try {
             destroyControllersAndResetEngagementData()
@@ -389,7 +323,7 @@ object GliaWidgets {
             //and we don't need secure conversations data for un-authenticated visitors.
             repositoryFactory.secureConversationsRepository.unsubscribeAndResetData()
 
-            gliaCore().clearVisitorSession()
+            gliaCore().clearVisitorSession(stopPushNotifications = false)
         } catch (gliaException: GliaException) {
             throw gliaException.toWidgetsType()
         }
@@ -410,25 +344,6 @@ object GliaWidgets {
             useCaseFactory.endEngagementUseCase.silently()
             // Here we destroy controllers to not keep queueing state for authenticated chat when it is minimized
             Dependencies.destroyControllers()
-        } catch (gliaException: GliaException) {
-            throw gliaException.toWidgetsType()
-        }
-    }
-
-    /**
-     * Creates `Authentication` instance for a given JWT token.
-     *
-     * @param behavior authentication behavior
-     * @return `com.glia.androidsdk.visitor.Authentication` object or throws [GliaWidgetsException] if error happened.
-     * Exception may have the following cause:
-     * [GliaWidgetsException.Cause.INVALID_INPUT] - when SDK is not initialized
-     */
-    @Deprecated("Please use getAuthentication(behavior: com.glia.widgets.authentication.Authentication.Behavior)")
-    @JvmStatic
-    fun getAuthentication(behavior: com.glia.androidsdk.visitor.Authentication.Behavior): com.glia.androidsdk.visitor.Authentication {
-        GliaLogger.logDeprecatedApiUse(SdkType.WIDGETS_SDK, GliaWidgets::class, "getAuthentication")
-        try {
-            return getAuthenticationManager(behavior.toWidgetsType()).toCoreType()
         } catch (gliaException: GliaException) {
             throw gliaException.toWidgetsType()
         }
@@ -499,10 +414,35 @@ object GliaWidgets {
         return pushNotifications
     }
 
-    private fun setupQueueIds(queueIds: List<String>) {
+    /**
+     * Subscribes to Widgets SDK lifecycle events.
+     *
+     * @param listener [OnLifecycleEvent] callback that will be invoked for lifecycle events.
+     *
+     * Note: Ensure to unsubscribe using [unsubscribeFromEvents] when updates are no longer needed
+     * to avoid memory leaks or unnecessary updates.
+     */
+    @JvmStatic
+    fun subscribeToEvents(listener: OnLifecycleEvent) {
+        GliaLogger.logMethodUse(GliaWidgets::class, "subscribeToEvents")
+        lifecycleEvents.subscribe(listener)
+    }
+
+    /**
+     * Unsubscribes from Widgets SDK lifecycle events.
+     *
+     * @param listener [OnLifecycleEvent] callback that was previously subscribed via [subscribeToEvents].
+     */
+    @JvmStatic
+    fun unsubscribeFromEvents(listener: OnLifecycleEvent) {
+        GliaLogger.logMethodUse(GliaWidgets::class, "unsubscribeFromEvents")
+        lifecycleEvents.unsubscribe(listener)
+    }
+
+    private fun setupQueueId(queueId: String?) {
         gliaCore().ensureInitialized()
 
-        configurationManager.setQueueIds(queueIds)
+        configurationManager.setQueueId(queueId)
     }
 
     // More info about global Rx error handler:

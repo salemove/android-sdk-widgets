@@ -14,6 +14,7 @@ import com.glia.androidsdk.chat.OperatorTypingStatus
 import com.glia.androidsdk.comms.Audio
 import com.glia.androidsdk.comms.CameraDevice
 import com.glia.androidsdk.comms.Media
+import com.glia.androidsdk.comms.MediaDirection
 import com.glia.androidsdk.comms.MediaQuality
 import com.glia.androidsdk.comms.MediaUpgradeOffer
 import com.glia.androidsdk.comms.OperatorMediaState
@@ -26,10 +27,14 @@ import com.glia.androidsdk.omnibrowse.OmnibrowseEngagement
 import com.glia.androidsdk.omnicore.OmnicoreEngagement
 import com.glia.androidsdk.queuing.QueueTicket
 import com.glia.widgets.di.GliaCore
+import com.glia.widgets.engagement.domain.OperatorMediaUseCaseImpl
+import com.glia.widgets.engagement.domain.ToggleVisitorAudioMediaStateUseCaseImpl
 import com.glia.widgets.helper.Data
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.formattedName
 import com.glia.widgets.internal.engagement.GliaOperatorRepository
+import com.glia.widgets.internal.notification.domain.CallNotification
+import com.glia.widgets.internal.notification.domain.CallNotificationUseCase
 import com.glia.widgets.internal.queue.QueueRepository
 import com.glia.widgets.launcher.ConfigurationManager
 import io.mockk.CapturingSlot
@@ -53,7 +58,10 @@ import junit.framework.TestCase.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import java.util.Optional
 import java.util.function.Consumer
+
+private const val TICKET_ID: String = "ticket_id"
 
 class EngagementRepositoryTest {
     @MockK(relaxUnitFun = true)
@@ -89,6 +97,7 @@ class EngagementRepositoryTest {
 
     private lateinit var repository: EngagementRepository
     private lateinit var configurationManager: ConfigurationManager
+    private var nowMs: Long = 0
 
     @Before
     fun setUp() {
@@ -114,7 +123,7 @@ class EngagementRepositoryTest {
             every { visitorContextAssetId } returns null
         }
 
-        repository = EngagementRepositoryImpl(core, operatorRepository, queueRepository, configurationManager)
+        repository = EngagementRepositoryImpl(core, operatorRepository, queueRepository, configurationManager) { nowMs }
         initializeAndVerify()
     }
 
@@ -252,7 +261,7 @@ class EngagementRepositoryTest {
         val visitorMediaStateTestObserver = repository.visitorMediaState.test()
         val onHoldTestObserver = repository.onHoldState.test()
         val visitorCameraTestObserver = repository.visitorCameraState.test()
-        val operatorMediaState = mockk<OperatorMediaState>()
+        val operatorMediaState = operatorMediaState(audio = audio(), video = null)
         operatorMediaStateUpdateCallbackSlot.captured.accept(operatorMediaState)
         assertEquals(operatorMediaState, repository.operatorCurrentMediaState)
 
@@ -310,6 +319,16 @@ class EngagementRepositoryTest {
                 VisitorCamera.Camera(cameraDevice),
                 VisitorCamera.Camera(cameraDevice)
             )
+    }
+
+    private fun operatorMediaState(audio: Audio?, video: Video?): OperatorMediaState = mockk {
+        every { this@mockk.audio } returns audio
+        every { this@mockk.video } returns video
+    }
+
+    private fun acceptOperatorMedia(atMs: Long, audio: Audio?, video: Video?) {
+        nowMs = atMs
+        operatorMediaStateUpdateCallbackSlot.captured.accept(operatorMediaState(audio, video))
     }
 
     private fun mockVisitorMediaState(testBody: (VisitorMediaState, Audio, Video) -> Unit) {
@@ -954,14 +973,14 @@ class EngagementRepositoryTest {
     @Test
     fun `queueForEngagement produces PreQueueing`() {
         val queueId = "queue_id"
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf(queueId))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(queueId))
         val queueForEngagementCallbackSlot = slot<Consumer<GliaException?>>()
 
         repository.queueForEngagement(MediaType.TEXT, true)
 
         verify(exactly = 1) {
             core.queueForEngagement(
-                listOf(queueId),
+                queueId,
                 MediaType.TEXT,
                 null,
                 any(),
@@ -978,10 +997,10 @@ class EngagementRepositoryTest {
 
         repository.queueForEngagement(MediaType.TEXT, false)
 
-        verify { queueRepository.relevantQueueIds }
+        verify { queueRepository.relevantQueueId }
         verify(exactly = 0) {
             core.queueForEngagement(
-                listOf(queueId),
+                queueId,
                 MediaType.TEXT,
                 "url",
                 any(),
@@ -993,12 +1012,12 @@ class EngagementRepositoryTest {
 
     @Test
     fun `queueForEngagement produces Error when relevant queues are empty`() {
-        every { queueRepository.relevantQueueIds } returns Single.just(emptyList())
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.empty())
         val testSubscriber = repository.engagementState.test()
 
         repository.queueForEngagement(MediaType.TEXT, true)
 
-        verify { queueRepository.relevantQueueIds }
+        verify { queueRepository.relevantQueueId }
         verify(exactly = 0) { core.queueForEngagement(any(), MediaType.TEXT, null, any(), eq(true), any()) }
 
         assertFalse(repository.isQueueing)
@@ -1013,18 +1032,37 @@ class EngagementRepositoryTest {
     }
 
     @Test
+    fun `queueForEngagement produces Error when resolving the relevant queue fails`() {
+        every { queueRepository.relevantQueueId } returns Single.error(RuntimeException("failed"))
+        val testSubscriber = repository.engagementState.test()
+
+        repository.queueForEngagement(MediaType.TEXT, true)
+
+        verify { queueRepository.relevantQueueId }
+        verify(exactly = 0) { core.queueForEngagement(any(), any(), any(), any(), any(), any()) }
+
+        assertFalse(repository.isQueueing)
+        testSubscriber.assertNotComplete().assertValuesOnly(
+            State.NoEngagement,
+            State.PreQueuing(MediaType.TEXT),
+            State.UnexpectedErrorHappened,
+            State.NoEngagement
+        )
+    }
+
+    @Test
     fun `queueForEngagement will do nothing when already queued`() {
         val queueId = "queue_id"
         val mediaType = MediaType.AUDIO
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf(queueId))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(queueId))
         val queueForEngagementCallbackSlot = slot<Consumer<GliaException?>>()
         repository.queueForEngagement(mediaType, false)
 
         repository.engagementState.test().assertNotComplete().assertValue(State.PreQueuing(mediaType))
-        verify { queueRepository.relevantQueueIds }
+        verify { queueRepository.relevantQueueId }
         verify(exactly = 1) {
             core.queueForEngagement(
-                listOf(queueId),
+                queueId,
                 mediaType,
                 null,
                 any(),
@@ -1043,7 +1081,7 @@ class EngagementRepositoryTest {
 
         verify(exactly = 0) {
             core.queueForEngagement(
-                listOf(queueId),
+                queueId,
                 MediaType.VIDEO,
                 null,
                 any(),
@@ -1057,13 +1095,13 @@ class EngagementRepositoryTest {
     fun `queueForEngagement produces QueueUnstaffed when queue is unavailable`() {
         val queueId = "queue_id"
         val mediaType = MediaType.AUDIO
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf(queueId))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(queueId))
         val queueForEngagementCallbackSlot = slot<Consumer<GliaException?>>()
         val testSubscriber = repository.engagementState.test()
         repository.queueForEngagement(mediaType, true)
 
-        verify { queueRepository.relevantQueueIds }
-        verify { core.queueForEngagement(listOf(queueId), mediaType, null, any(), eq(true), capture(queueForEngagementCallbackSlot)) }
+        verify { queueRepository.relevantQueueId }
+        verify { core.queueForEngagement(queueId, mediaType, null, any(), eq(true), capture(queueForEngagementCallbackSlot)) }
         queueForEngagementCallbackSlot.captured.accept(GliaException("message", GliaException.Cause.QUEUE_CLOSED))
 
         testSubscriber.assertNotComplete().assertValuesOnly(
@@ -1078,13 +1116,13 @@ class EngagementRepositoryTest {
     fun `queueForEngagement produces UnexpectedError when queueing failed`() {
         val queueId = "queue_id"
         val mediaType = MediaType.AUDIO
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf(queueId))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(queueId))
         val queueForEngagementCallbackSlot = slot<Consumer<GliaException?>>()
         val testSubscriber = repository.engagementState.test()
         repository.queueForEngagement(mediaType, true)
 
-        verify { queueRepository.relevantQueueIds }
-        verify { core.queueForEngagement(listOf(queueId), mediaType, null, any(), eq(true), capture(queueForEngagementCallbackSlot)) }
+        verify { queueRepository.relevantQueueId }
+        verify { core.queueForEngagement(queueId, mediaType, null, any(), eq(true), capture(queueForEngagementCallbackSlot)) }
         queueForEngagementCallbackSlot.captured.accept(GliaException("message", GliaException.Cause.NETWORK_TIMEOUT))
 
         testSubscriber.assertNotComplete().assertValuesOnly(
@@ -1099,7 +1137,7 @@ class EngagementRepositoryTest {
     fun `enqueuing is canceling when unstaffed queue ticked is received`() {
         val queueId = "queue_id"
         val mediaType = MediaType.TEXT
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf(queueId))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(queueId))
         val queueForEngagementCallbackSlot = slot<Consumer<GliaException?>>()
         val subscribeQueueTicketCallbackSlot = slot<RequestCallback<QueueTicket?>>()
         val ticketId = "ticket_id"
@@ -1108,10 +1146,10 @@ class EngagementRepositoryTest {
         }
         repository.queueForEngagement(mediaType, true)
 
-        verify { queueRepository.relevantQueueIds }
+        verify { queueRepository.relevantQueueId }
         verify(exactly = 1) {
             core.queueForEngagement(
-                listOf(queueId),
+                queueId,
                 mediaType,
                 null,
                 any(),
@@ -1145,10 +1183,82 @@ class EngagementRepositoryTest {
     }
 
     @Test
+    fun `failed queue ticket produces UnexpectedError`() {
+        val ticketUpdates = queueAndCaptureTicketUpdates()
+
+        repository.engagementState.test().apply {
+            ticketUpdates.onResult(queueTicketWithState(QueueTicket.State.FAILED), null)
+
+            assertNotComplete().assertValuesOnly(
+                State.Queuing(TICKET_ID, MediaType.TEXT),
+                State.UnexpectedErrorHappened,
+                State.NoEngagement
+            )
+        }
+    }
+
+    @Test
+    fun `full queue ticket produces QueueUnstaffed`() {
+        val ticketUpdates = queueAndCaptureTicketUpdates()
+
+        repository.engagementState.test().apply {
+            ticketUpdates.onResult(queueTicketWithState(QueueTicket.State.FULL), null)
+
+            assertNotComplete().assertValuesOnly(
+                State.Queuing(TICKET_ID, MediaType.TEXT),
+                State.QueueUnstaffed,
+                State.NoEngagement
+            )
+        }
+    }
+
+    @Test
+    fun `canceled queue ticket produces no state`() {
+        val ticketUpdates = queueAndCaptureTicketUpdates()
+
+        repository.engagementState.test().apply {
+            ticketUpdates.onResult(queueTicketWithState(QueueTicket.State.CANCELED), null)
+
+            assertNotComplete().assertValuesOnly(State.Queuing(TICKET_ID, MediaType.TEXT))
+        }
+    }
+
+    @Test
+    fun `failed queue ticket after queueing was canceled produces no state`() {
+        val ticketUpdates = queueAndCaptureTicketUpdates()
+        val cancelQueueTicketCallbackSlot = slot<Consumer<GliaException?>>()
+        repository.cancelQueuing()
+        verify { core.cancelQueueTicket(TICKET_ID, capture(cancelQueueTicketCallbackSlot)) }
+        cancelQueueTicketCallbackSlot.captured.accept(null)
+
+        repository.engagementState.test().apply {
+            ticketUpdates.onResult(queueTicketWithState(QueueTicket.State.FAILED), null)
+
+            assertNotComplete().assertValuesOnly(State.NoEngagement)
+        }
+    }
+
+    private fun queueAndCaptureTicketUpdates(): RequestCallback<QueueTicket?> {
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of("queue_id"))
+        repository.queueForEngagement(MediaType.TEXT, true)
+        verify { queueRepository.relevantQueueId }
+        verify { core.queueForEngagement("queue_id", MediaType.TEXT, null, any(), eq(true), any()) }
+        queueTicketCallbackSlot.captured.accept(mockk(relaxed = true) { every { id } returns TICKET_ID })
+
+        val ticketUpdatesSlot = slot<RequestCallback<QueueTicket?>>()
+        verify { core.subscribeToQueueTicketUpdates(TICKET_ID, capture(ticketUpdatesSlot)) }
+        return ticketUpdatesSlot.captured
+    }
+
+    private fun queueTicketWithState(ticketState: QueueTicket.State): QueueTicket = mockk(relaxed = true) {
+        every { state } returns ticketState
+    }
+
+    @Test
     fun `cancelQueuing sends cancel queue request immediately when current state is Queueing`() {
         val queueId = "queue_id"
         val mediaType = MediaType.TEXT
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf(queueId))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(queueId))
         val queueForEngagementCallbackSlot = slot<Consumer<GliaException?>>()
         val subscribeQueueTicketCallbackSlot = slot<RequestCallback<QueueTicket?>>()
         val cancelQueueTicketCallbackSlot = slot<Consumer<GliaException?>>()
@@ -1158,10 +1268,10 @@ class EngagementRepositoryTest {
         }
         repository.queueForEngagement(mediaType, true)
 
-        verify { queueRepository.relevantQueueIds }
+        verify { queueRepository.relevantQueueId }
         verify(exactly = 1) {
             core.queueForEngagement(
-                listOf(queueId),
+                queueId,
                 mediaType,
                 null,
                 any(),
@@ -1197,7 +1307,7 @@ class EngagementRepositoryTest {
     fun `cancelQueuing sends cancel queue request after queue ticket update when current state is PreQueueing`() {
         val queueId = "queue_id"
         val mediaType = MediaType.TEXT
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf(queueId))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(queueId))
         val queueForEngagementCallbackSlot = slot<Consumer<GliaException?>>()
         val subscribeQueueTicketCallbackSlot = slot<RequestCallback<QueueTicket?>>()
         val cancelQueueTicketCallbackSlot = slot<Consumer<GliaException?>>()
@@ -1207,10 +1317,10 @@ class EngagementRepositoryTest {
         }
         repository.queueForEngagement(mediaType, true)
 
-        verify { queueRepository.relevantQueueIds }
+        verify { queueRepository.relevantQueueId }
         verify(exactly = 1) {
             core.queueForEngagement(
-                listOf(queueId),
+                queueId,
                 mediaType,
                 null,
                 any(),
@@ -1242,45 +1352,29 @@ class EngagementRepositoryTest {
     }
 
     @Test
-    fun `reset should call cancelQueuing when current state is queuing`() {
+    fun `reset drops the queue ticket locally without cancelling it`() {
         val queueId = "queue_id"
         val mediaType = MediaType.TEXT
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf(queueId))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(queueId))
         val queueForEngagementCallbackSlot = slot<Consumer<GliaException?>>()
-        val subscribeQueueTicketCallbackSlot = slot<RequestCallback<QueueTicket?>>()
-        val cancelQueueTicketCallbackSlot = slot<Consumer<GliaException?>>()
         val ticketId = "ticket_id"
         val queueTicket: QueueTicket = mockk(relaxed = true) {
             every { id } returns ticketId
         }
         repository.queueForEngagement(mediaType, true)
-
-        verify { queueRepository.relevantQueueIds }
+        verify { queueRepository.relevantQueueId }
         verify(exactly = 1) {
-            core.queueForEngagement(
-                listOf(queueId),
-                mediaType,
-                null,
-                any(),
-                eq(true),
-                capture(queueForEngagementCallbackSlot)
-            )
+            core.queueForEngagement(queueId, mediaType, null, any(), eq(true), capture(queueForEngagementCallbackSlot))
         }
         queueForEngagementCallbackSlot.captured.accept(null)
-
-        assertTrue(repository.isQueueing)
-        assertFalse(repository.isQueueingForMedia)
-
-        repository.engagementState.test().assertNotComplete().assertValue(State.PreQueuing(mediaType))
-
         queueTicketCallbackSlot.captured.accept(queueTicket)
-
-        verify { core.subscribeToQueueTicketUpdates(ticketId, capture(subscribeQueueTicketCallbackSlot)) }
+        verify { core.subscribeToQueueTicketUpdates(ticketId, any()) }
 
         repository.engagementState.test().apply {
             repository.reset()
-            verify { core.cancelQueueTicket(ticketId, capture(cancelQueueTicketCallbackSlot)) }
-            cancelQueueTicketCallbackSlot.captured.accept(null)
+
+            // Core cancels it as the outgoing visitor when the visitor session is cleared
+            verify(exactly = 0) { core.cancelQueueTicket(any(), any()) }
             assertNotComplete()
                 .assertValuesOnly(
                     State.Queuing(ticketId, mediaType),
@@ -1288,6 +1382,40 @@ class EngagementRepositoryTest {
                     State.NoEngagement
                 )
         }
+    }
+
+    @Test
+    fun `reset while pre-queuing cancels the ticket when it arrives`() {
+        val queueId = "queue_id"
+        val mediaType = MediaType.TEXT
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(queueId))
+        val queueForEngagementCallbackSlot = slot<Consumer<GliaException?>>()
+        val ticketId = "ticket_id"
+        val queueTicket: QueueTicket = mockk(relaxed = true) {
+            every { id } returns ticketId
+        }
+        repository.queueForEngagement(mediaType, true)
+        verify { queueRepository.relevantQueueId }
+        verify(exactly = 1) {
+            core.queueForEngagement(queueId, mediaType, null, any(), eq(true), capture(queueForEngagementCallbackSlot))
+        }
+        queueForEngagementCallbackSlot.captured.accept(null)
+
+        repository.reset()
+        queueTicketCallbackSlot.captured.accept(queueTicket)
+
+        // Core had no ticket to cancel when it cleared, so the one that arrives later is cancelled here
+        verify(exactly = 1) { core.cancelQueueTicket(ticketId, any()) }
+        verify(exactly = 0) { core.subscribeToQueueTicketUpdates(any(), any()) }
+    }
+
+    @Test
+    fun `reset clears a live engagement locally without ending it`() {
+        mockEngagementAndStart()
+        repository.reset()
+        verifyEngagementEnd(endAction = EndAction.ClearStateRegular)
+        // Core ends it as the outgoing visitor when the visitor session is cleared
+        verify(exactly = 0) { engagement.end(any()) }
     }
 
     @Test
@@ -1351,13 +1479,6 @@ class EngagementRepositoryTest {
             verify(exactly = 1) { visitorMediaState.video }
             verify(exactly = 1) { video.resume() }
         }
-    }
-
-    @Test
-    fun `onActivityResult will call appropriate engagement function when ongoing engagement`() {
-        mockEngagementAndStart()
-        repository.onActivityResult(1, 2, null)
-        verify { engagement.onActivityResult(1, 2, null) }
     }
 
     @Test
@@ -1515,7 +1636,7 @@ class EngagementRepositoryTest {
     fun `queueForEngagement uses visitorContextAssetId from configurationManager`() {
         val queueId = "queue_id"
         val visitorContextAssetId = "visitor_context_asset_id"
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf(queueId))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(queueId))
         every { configurationManager.visitorContextAssetId } returns visitorContextAssetId
         val queueForEngagementCallbackSlot = slot<Consumer<GliaException?>>()
 
@@ -1523,7 +1644,7 @@ class EngagementRepositoryTest {
 
         verify(exactly = 1) {
             core.queueForEngagement(
-                listOf(queueId),
+                queueId,
                 MediaType.TEXT,
                 visitorContextAssetId,
                 any(),
@@ -1538,10 +1659,10 @@ class EngagementRepositoryTest {
 
         repository.queueForEngagement(MediaType.TEXT, false)
 
-        verify { queueRepository.relevantQueueIds }
+        verify { queueRepository.relevantQueueId }
         verify(exactly = 1) {
             core.queueForEngagement(
-                listOf(queueId),
+                queueId,
                 MediaType.TEXT,
                 visitorContextAssetId,
                 any(),
@@ -1554,7 +1675,7 @@ class EngagementRepositoryTest {
     @Test
     fun `queueForEngagement uses null visitorContextAssetId when configurationManager returns null`() {
         val queueId = "queue_id"
-        every { queueRepository.relevantQueueIds } returns Single.just(listOf(queueId))
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of(queueId))
         every { configurationManager.visitorContextAssetId } returns null
         val queueForEngagementCallbackSlot = slot<Consumer<GliaException?>>()
 
@@ -1562,7 +1683,7 @@ class EngagementRepositoryTest {
 
         verify(exactly = 1) {
             core.queueForEngagement(
-                listOf(queueId),
+                queueId,
                 MediaType.TEXT,
                 null,
                 any(),
@@ -1576,10 +1697,10 @@ class EngagementRepositoryTest {
         assertFalse(repository.isQueueingForMedia)
         repository.queueForEngagement(MediaType.TEXT, false)
 
-        verify { queueRepository.relevantQueueIds }
+        verify { queueRepository.relevantQueueId }
         verify(exactly = 1) {
             core.queueForEngagement(
-                listOf(queueId),
+                queueId,
                 MediaType.TEXT,
                 null,
                 any(),
@@ -1611,5 +1732,151 @@ class EngagementRepositoryTest {
         assertFalse(repository.isRetainAfterEnd)
         assertFalse(repository.isRetainAfterEnd)
         assertFalse(repository.isRetainAfterEnd)
+    }
+
+    @Test
+    fun `callConnectedAtMs keeps the first operator media with audio or video until the call ends`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+
+        acceptOperatorMedia(atMs = 500, audio = null, video = null)
+        acceptOperatorMedia(atMs = 1_000, audio = audio(), video = null)
+        // An upgrade to video is the same call.
+        acceptOperatorMedia(atMs = 20_000, audio = audio(), video = mockk())
+        acceptOperatorMedia(atMs = 30_000, audio = null, video = null)
+        acceptOperatorMedia(atMs = 35_000, audio = audio(), video = null)
+
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(1_000L), Data.Empty, Data.Value(35_000L))
+    }
+
+    @Test
+    fun `callConnectedAtMs is cleared when the engagement ends`() {
+        mockEngagementAndStart()
+        acceptOperatorMedia(atMs = 1_000, audio = audio(), video = null)
+        val connectedAt = repository.callConnectedAtMs.test()
+
+        engagementEndCallbackSlot.captured.run()
+
+        connectedAt.assertValuesOnly(Data.Value(1_000L), Data.Empty)
+    }
+
+    @Test
+    fun `a rejoining operator audio stays present and keeps the call timer`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+        val operatorMedia = repository.operatorMediaState.test()
+        acceptOperatorMedia(atMs = 1_000, audio = audio(), video = null)
+        val rejoiningAudio = audio(Media.Status.DISCONNECTED)
+
+        acceptOperatorMedia(atMs = 5_000, audio = rejoiningAudio, video = null)
+
+        assertEquals(rejoiningAudio, operatorMedia.values().last().valueOrNull?.audio)
+        assertTrue(OperatorMediaUseCaseImpl(repository).hasAudio)
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(1_000L))
+    }
+
+    @Test
+    fun `a call that plays again after a rejoin keeps its first connect time`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+        acceptOperatorMedia(atMs = 1_000, audio = audio(), video = null)
+        acceptOperatorMedia(atMs = 5_000, audio = audio(Media.Status.DISCONNECTED), video = null)
+
+        acceptOperatorMedia(atMs = 9_000, audio = audio(), video = null)
+
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(1_000L))
+    }
+
+    // In a first join that failed, the audio is DISCONNECTED before it ever played.
+    @Test
+    fun `the call timer starts when the audio first plays, not when a failed join reports it`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+        acceptOperatorMedia(atMs = 1_000, audio = audio(Media.Status.DISCONNECTED), video = null)
+
+        connectedAt.assertValuesOnly(Data.Empty)
+
+        acceptOperatorMedia(atMs = 5_800, audio = audio(), video = null)
+
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(5_800L))
+    }
+
+    @Test
+    fun `the call timer starts with operator video that has no audio`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+
+        acceptOperatorMedia(atMs = 1_000, audio = null, video = mockk())
+
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(1_000L))
+    }
+
+    @Test
+    fun `the call timer starts with operator video while its audio is disconnected`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+
+        acceptOperatorMedia(atMs = 1_000, audio = audio(Media.Status.DISCONNECTED), video = mockk())
+
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(1_000L))
+    }
+
+    @Test
+    fun `a call that never played and ends leaves the call timer unset`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+        acceptOperatorMedia(atMs = 1_000, audio = audio(Media.Status.DISCONNECTED), video = null)
+
+        acceptOperatorMedia(atMs = 9_000, audio = null, video = null)
+
+        connectedAt.assertValuesOnly(Data.Empty)
+    }
+
+    @Test
+    fun `a call that ends after a rejoin clears the call timer`() {
+        mockEngagementAndStart()
+        val connectedAt = repository.callConnectedAtMs.test()
+        acceptOperatorMedia(atMs = 1_000, audio = audio(), video = null)
+        acceptOperatorMedia(atMs = 5_000, audio = audio(Media.Status.DISCONNECTED), video = null)
+
+        acceptOperatorMedia(atMs = 9_000, audio = null, video = null)
+
+        connectedAt.assertValuesOnly(Data.Empty, Data.Value(1_000L), Data.Empty)
+    }
+
+    @Test
+    fun `a rejoining visitor audio stays present but the mute button does not mute or unmute it`() {
+        mockEngagementAndStart()
+        val rejoiningAudio = audio(Media.Status.DISCONNECTED)
+
+        visitorMediaStateUpdateCallbackSlot.captured.accept(visitorMediaState(rejoiningAudio, video = null))
+        ToggleVisitorAudioMediaStateUseCaseImpl(repository)()
+
+        assertEquals(rejoiningAudio, repository.visitorCurrentMediaState?.audio)
+        verify(exactly = 0) { rejoiningAudio.mute() }
+        verify(exactly = 0) { rejoiningAudio.unmute() }
+    }
+
+    @Test
+    fun `a rejoining audio call is still a connecting call for the notification`() {
+        mockEngagementAndStart()
+        acceptOperatorMedia(atMs = 1_000, audio = audio(Media.Status.DISCONNECTED), video = null)
+        visitorMediaStateUpdateCallbackSlot.captured.accept(visitorMediaState(audio(Media.Status.DISCONNECTED), video = null))
+
+        val visitorMedia = requireNotNull(repository.visitorCurrentMediaState)
+        val operatorMedia = requireNotNull(repository.operatorCurrentMediaState)
+        assertEquals(
+            CallNotification(CallNotification.Phase.CONNECTING, MediaDirection.NONE, hasAudio = true),
+            CallNotificationUseCase()(visitorMedia, operatorMedia)
+        )
+    }
+
+    private fun audio(status: Media.Status = Media.Status.PLAYING): Audio = mockk(relaxUnitFun = true) {
+        every { this@mockk.status } returns status
+    }
+
+    private fun visitorMediaState(audio: Audio?, video: Video?): VisitorMediaState = mockk {
+        every { this@mockk.audio } returns audio
+        every { this@mockk.video } returns video
     }
 }

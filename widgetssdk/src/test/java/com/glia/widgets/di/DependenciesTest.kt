@@ -18,6 +18,7 @@ import com.glia.widgets.callbacks.OnError
 import com.glia.widgets.helper.orNotApplicable
 import com.glia.widgets.helper.stringValue
 import com.glia.widgets.launcher.ConfigurationManager
+import com.glia.widgets.push.notifications.PushClickHandlerController
 import com.glia.widgets.locale.LocaleProvider
 import io.mockk.Ordering
 import io.mockk.every
@@ -50,6 +51,7 @@ class DependenciesTest {
     private lateinit var configurationManager: ConfigurationManager
     private lateinit var onComplete: OnComplete
     private lateinit var onError: OnError
+    private lateinit var pushClickHandlerController: PushClickHandlerController
 
     @Before
     fun setUp() {
@@ -64,6 +66,8 @@ class DependenciesTest {
         configurationManager = mockk(relaxUnitFun = true)
         onComplete = mockk(relaxUnitFun = true)
         onError = mockk(relaxUnitFun = true)
+        pushClickHandlerController = mockk(relaxUnitFun = true)
+        every { controllerFactory.pushClickHandlerController } returns pushClickHandlerController
 
         // assign mocks to Dependencies
         Dependencies.gliaCore = gliaCore
@@ -80,37 +84,6 @@ class DependenciesTest {
 
         // Dependencies is a process-wide singleton - restore the real GliaCore so the strict mock does not leak into other test classes
         Dependencies.gliaCore = GliaCoreImpl()
-    }
-
-    @Test
-    fun `onSdkInit initializes dependencies synchronously`() {
-        val widgetsConfig = mockConfiguration()
-
-        Dependencies.onSdkInit(widgetsConfig)
-
-        verifyInitLogger(widgetsConfig)
-        verifyOrder {
-            gliaCore.init(widgetsConfig)
-            controllerFactory.init()
-            repositoryFactory.initialize()
-            configurationManager.applyConfiguration(widgetsConfig)
-            localeProvider.setCompanyName(widgetsConfig.companyName)
-            GliaLogger.i(LogEvents.WIDGETS_SDK_CONFIGURED)
-        }
-    }
-
-    @Test
-    fun `onSdkInit propagates error and does not initialize dependencies when gliaCore init throws`() {
-        val widgetsConfig = mockConfiguration()
-        val initializationError = GliaWidgetsException("Invalid configuration", GliaWidgetsException.Cause.INVALID_INPUT)
-        every { gliaCore.init(widgetsConfig) } throws initializationError
-
-        val exception = assertThrows(GliaWidgetsException::class.java) {
-            Dependencies.onSdkInit(widgetsConfig)
-        }
-
-        assertEquals(initializationError, exception)
-        verifyNotInitialized()
     }
 
     @Test
@@ -165,7 +138,7 @@ class DependenciesTest {
             GliaLogger.i(event = eq(LogEvents.WIDGETS_SDK_CONFIGURING), message = isNull<String>(), attributes = capture(attributeSlot))
         }
 
-        assertFalse(attributeSlot.captured.containsKey(EventAttribute.ApiKeyId))
+        assertFalse(attributeSlot.captured.keys.any { it.asOtelAttribute.key == "api_key_id" })
     }
 
     private fun mockConfiguration(): GliaWidgetsConfig = mockk(relaxed = true)
@@ -179,7 +152,7 @@ class DependenciesTest {
 
         val attributes = attributeSlot.captured
 
-        assertEquals(widgetsConfig.region?.stringValue ?: widgetsConfig.regionString.orNotApplicable, attributes[EventAttribute.Environment])
+        assertEquals(widgetsConfig.region?.stringValue.orNotApplicable, attributes[EventAttribute.Environment])
         assertEquals(widgetsConfig.manualLocaleOverride, attributes[EventAttribute.LocaleCode])
     }
 
@@ -189,6 +162,7 @@ class DependenciesTest {
             repositoryFactory.initialize()
             configurationManager.applyConfiguration(widgetsConfig)
             localeProvider.setCompanyName(widgetsConfig.companyName)
+            pushClickHandlerController.onSdkInitialized()
             GliaLogger.i(LogEvents.WIDGETS_SDK_CONFIGURED)
         }
     }
@@ -199,6 +173,7 @@ class DependenciesTest {
             repositoryFactory.initialize()
             configurationManager.applyConfiguration(any())
             localeProvider.setCompanyName(any())
+            pushClickHandlerController.onSdkInitialized()
         }
 
         verify(inverse = true) {

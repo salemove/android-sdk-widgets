@@ -144,6 +144,51 @@ internal class CallViewAudioSnapshotTest : SnapshotTest(
         )
     }
 
+    // MARK: Call ended while the engagement is live
+
+    private fun callEndedState(): CallState = audioCallStartedState()
+        .backToOngoing()
+        .visitorMediaStateChanged(visitorMediaState(audio = null, video = null))
+
+    @Test
+    fun callEnded() {
+        snapshot(
+            setupView(
+                callState = callEndedState()
+            ).root
+        )
+    }
+
+    @Test
+    fun callEndedWithGlobalColors() {
+        snapshot(
+            setupView(
+                callState = callEndedState(),
+                unifiedTheme = unifiedThemeWithGlobalColors()
+            ).root
+        )
+    }
+
+    @Test
+    fun callEndedWithUnifiedTheme() {
+        snapshot(
+            setupView(
+                callState = callEndedState(),
+                unifiedTheme = unifiedTheme()
+            ).root
+        )
+    }
+
+    @Test
+    fun callEndedWithUnifiedThemeWithoutCall() {
+        snapshot(
+            setupView(
+                callState = callEndedState(),
+                unifiedTheme = unifiedThemeWithoutCall()
+            ).root
+        )
+    }
+
     // MARK: On Hold
 
     private fun onHoldState(): CallState = audioCallStartedState()

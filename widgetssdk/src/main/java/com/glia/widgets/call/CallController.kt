@@ -19,6 +19,7 @@ import com.glia.widgets.engagement.EngagementUpdateState
 import com.glia.widgets.engagement.MediaType
 import com.glia.widgets.engagement.State
 import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCase
+import com.glia.widgets.engagement.domain.CallDurationUseCase
 import com.glia.widgets.engagement.domain.EndEngagementUseCase
 import com.glia.widgets.engagement.domain.EngagementStateUseCase
 import com.glia.widgets.engagement.domain.EnqueueForEngagementUseCase
@@ -31,14 +32,16 @@ import com.glia.widgets.engagement.domain.OperatorMediaUseCase
 import com.glia.widgets.engagement.domain.ToggleVisitorAudioMediaStateUseCase
 import com.glia.widgets.engagement.domain.ToggleVisitorVideoMediaStateUseCase
 import com.glia.widgets.engagement.domain.VisitorMediaUseCase
+import com.glia.widgets.helper.Data
 import com.glia.widgets.helper.DeviceMonitor
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.NetworkState
 import com.glia.widgets.helper.TAG
 import com.glia.widgets.helper.TimeCounter
-import com.glia.widgets.helper.TimeCounter.FormattedTimerStatusListener
 import com.glia.widgets.helper.TimeCounter.RawTimerStatusListener
 import com.glia.widgets.helper.formattedName
+import com.glia.widgets.helper.hasConnectedAudio
+import com.glia.widgets.helper.hasMedia
 import com.glia.widgets.helper.imageUrl
 import com.glia.widgets.helper.logCallScreenButtonClicked
 import com.glia.widgets.internal.audio.domain.TurnSpeakerphoneUseCase
@@ -49,7 +52,6 @@ import com.glia.widgets.internal.dialog.model.ConfirmationDialogLinks
 import com.glia.widgets.internal.dialog.model.Link
 import com.glia.widgets.internal.engagement.domain.ConfirmationDialogUseCase
 import com.glia.widgets.internal.engagement.domain.ShouldShowMediaEngagementViewUseCase
-import com.glia.widgets.internal.notification.domain.CallNotificationUseCase
 import com.glia.widgets.view.MessagesNotSeenHandler
 import com.glia.widgets.view.MessagesNotSeenHandler.MessagesNotSeenHandlerListener
 import com.glia.widgets.view.MinimizeHandler
@@ -66,13 +68,11 @@ private const val INACTIVITY_TIMER_TICKER_VALUE = 400
 private const val INACTIVITY_TIMER_DELAY_VALUE = 0
 
 internal class CallController(
-    private val callTimer: TimeCounter,
     private val inactivityTimeCounter: TimeCounter,
     private val connectingTimerCounter: TimeCounter,
     private val minimizeHandler: MinimizeHandler,
     private val dialogController: DialogContract.Controller,
     private val messagesNotSeenHandler: MessagesNotSeenHandler,
-    private val callNotificationUseCase: CallNotificationUseCase,
     private val endEngagementUseCase: EndEngagementUseCase,
     private val shouldShowMediaEngagementViewUseCase: ShouldShowMediaEngagementViewUseCase,
     private val isShowOverlayPermissionRequestDialogUseCase: IsShowOverlayPermissionRequestDialogUseCase,
@@ -84,6 +84,7 @@ internal class CallController(
     private val handleCallPermissionsUseCase: HandleCallPermissionsUseCase,
     private val engagementStateUseCase: EngagementStateUseCase,
     private val operatorMediaUseCase: OperatorMediaUseCase,
+    private val callDurationUseCase: CallDurationUseCase,
     private val acceptMediaUpgradeOfferUseCase: AcceptMediaUpgradeOfferUseCase,
     private val visitorMediaUseCase: VisitorMediaUseCase,
     private val toggleVisitorAudioMediaStateUseCase: ToggleVisitorAudioMediaStateUseCase,
@@ -100,9 +101,15 @@ internal class CallController(
     private val disposable = CompositeDisposable()
     private val mediaUpgradeDisposable = CompositeDisposable()
     private val connectionDisposable = CompositeDisposable()
-    private var callTimerStatusListener: FormattedTimerStatusListener? = null
     private var inactivityTimerStatusListener: RawTimerStatusListener? = null
     private var connectingTimerStatusListener: RawTimerStatusListener? = null
+    // Written on the main thread and read where the media updates arrive.
+    @Volatile
+    private var callDuration: String? = null
+
+    // Not debounced, so it is current when a transfer ends. Null until Core sends the first operator media.
+    @Volatile
+    private var latestOperatorMedia: MediaState? = null
 
     @Volatile
     private var callState: CallState = CallState.initial(isCurrentEngagementCallVisualizerUseCase())
@@ -129,29 +136,47 @@ internal class CallController(
         subscribeToMediaState()
         visitorMediaUseCase.onHoldState.subscribe(::onHoldChanged).also(disposable::add)
         flipCameraButtonStateUseCase().subscribe(::onNewFlipCameraButtonState).also(disposable::add)
+        callDurationUseCase()
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe(::onCallDuration) { Logger.d(TAG, "Call duration failed") }
+            .also(disposable::add)
     }
 
-    // This method combines both visitor and operator media state updates so that they would be fired one after another.
-    // This is done to prevent errors such as "does not support one-way audio calls" only because the
-    // other participant media state is passed few milliseconds late.
+    private fun onCallDuration(duration: Data<String>) {
+        callDuration = duration.valueOrNull
+        val formattedTime = callDuration ?: return
+        if (callState.showCallTimerView()) emitViewState(callState.newStartedCallTimerValue(formattedTime))
+    }
+
+    // Combines the visitor and operator media updates so the screen handles them together.
+    // One side's update often arrives a few milliseconds after the other's.
     private fun subscribeToMediaState() {
         val initialState = object : MediaState {
             override fun getVideo(): Video? = null
             override fun getAudio(): Audio? = null
         }
 
+        // A visitor update, like a mute, comes with the last operator update again. Handling that again would
+        // bring back the old operator media, for example over the transferring status. Each operator update gets
+        // its own Optional, so compare those by reference: Core can change a MediaState and send the same object.
+        var handledOperatorUpdate: Optional<MediaState>? = null
         Flowable.combineLatest(
             visitorMediaUseCase().startWithItem(initialState).map { Optional.of(it) },
-            operatorMediaUseCase().startWithItem(initialState).map { Optional.of(it) }
+            operatorMediaUseCase().doOnNext { latestOperatorMedia = it }.startWithItem(initialState).map { Optional.of(it) }
         ) { visitorState, operatorState ->
             Pair(visitorState, operatorState)
         }.debounce(200, TimeUnit.MILLISECONDS)
-            .subscribe {
-                val visitorMedia = it.first.orElse(null)
-                val operatorMedia = it.second.orElse(null)
-                onNewVisitorMediaState(visitorMedia)
-                onNewOperatorMediaState(operatorMedia)
-                callNotificationUseCase(visitorMedia, operatorMedia)
+            // Opening the chat starts an Activity and finishes this one, so it runs on the main thread.
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe { (visitorUpdate, operatorUpdate) ->
+                onNewVisitorMediaState(visitorUpdate.orElse(null))
+                if (operatorUpdate !== handledOperatorUpdate) {
+                    // Core sends a joining or rejoining call as DISCONNECTED audio, so only media that turns empty
+                    // means a call ended. Empty media before any call, like the chat's media before an upgrade, does not.
+                    val isCallEnded = handledOperatorUpdate?.get()?.hasMedia == true && !operatorUpdate.get().hasMedia
+                    handledOperatorUpdate = operatorUpdate
+                    onNewOperatorMediaState(operatorUpdate.get(), isCallEnded)
+                }
             }.also(disposable::add)
     }
 
@@ -199,7 +224,6 @@ internal class CallController(
             return
         }
         emitViewState(callState.initCall(mediaType))
-        createNewTimerStatusCallback()
         initMessagesNotSeenCallback()
         tryToQueueForEngagement()
         val newInactiveTimerListener = createInactivityTimerStatusListener()
@@ -267,11 +291,6 @@ internal class CallController(
 
         if (!retained) {
             disposable.clear()
-            callTimerStatusListener?.also {
-                callTimer.removeFormattedValueListener(it)
-                callTimerStatusListener = null
-            }
-            callTimer.clear()
             inactivityTimeCounter.clear()
             connectingTimerCounter.clear()
             inactivityTimerStatusListener = null
@@ -374,6 +393,10 @@ internal class CallController(
 
     override fun chatButtonClicked() {
         GliaLogger.logCallScreenButtonClicked(ButtonNames.CHAT)
+        openChat()
+    }
+
+    private fun openChat() {
         updateFromCallScreenUseCase(true)
         view?.navigateToChat()
         onDestroy(true)
@@ -404,18 +427,16 @@ internal class CallController(
         flipVisitorCameraUseCase()
     }
 
-    private fun onNewOperatorMediaState(operatorMediaState: MediaState) {
+    private fun onNewOperatorMediaState(operatorMediaState: MediaState, isCallEnded: Boolean) {
         if (!isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) return
-        Logger.d(TAG, "newOperatorMediaState: $operatorMediaState, timer task running: ${callTimer.isRunning}")
-        if (operatorMediaState.video != null) {
-            onOperatorMediaStateVideo(operatorMediaState)
-        } else if (operatorMediaState.audio != null) {
-            onOperatorMediaStateAudio(operatorMediaState)
-        } else {
-            onOperatorMediaStateUnknown()
-        }
-        if (callState.isMediaEngagementStarted && !callTimer.isRunning && callTimerStatusListener != null) {
-            callTimer.startNew(Constants.CALL_TIMER_DELAY, Constants.CALL_TIMER_INTERVAL_VALUE)
+        Logger.d(TAG, "newOperatorMediaState: $operatorMediaState")
+        // During a transfer all operator media comes from the previous operator's call, which ends after the transfer starts.
+        // Only the new operator's pickup ends the transfer, so until then the screen stays on it and the chat does not open.
+        when {
+            operatorMediaState.video == null && !operatorMediaState.hasConnectedAudio -> onOperatorMediaStateUnknown(isCallEnded)
+            callState.isTransferring -> Logger.d(TAG, "newOperatorMediaState: the previous operator's call, ignored")
+            operatorMediaState.video != null -> onOperatorMediaStateVideo(operatorMediaState)
+            else -> onOperatorMediaStateAudio(operatorMediaState)
         }
     }
 
@@ -493,24 +514,6 @@ internal class CallController(
         }
     }
 
-    private fun createNewTimerStatusCallback() {
-        if (callTimerStatusListener == null) {
-            val newListener = object : FormattedTimerStatusListener {
-                override fun onNewFormattedTimerValue(formattedValue: String) {
-                    if (callState.showCallTimerView()) {
-                        emitViewState(callState.newStartedCallTimerValue(formattedValue))
-                    }
-                }
-
-                override fun onFormattedTimerCancelled() {
-                    // Should only happen if engagement ends.
-                }
-            }
-            callTimer.addFormattedValueListener(newListener)
-            callTimerStatusListener = newListener
-        }
-    }
-
     private fun restartInactivityTimeCounter() {
         inactivityTimeCounter.startNew(INACTIVITY_TIMER_DELAY_VALUE, INACTIVITY_TIMER_TICKER_VALUE)
     }
@@ -518,6 +521,10 @@ internal class CallController(
     private fun stop() {
         Logger.d(TAG, "Stop, engagement ended")
         endEngagementUseCase()
+        closeScreen()
+    }
+
+    private fun closeScreen() {
         mediaUpgradeDisposable.clear()
         connectionDisposable.clear()
         emitViewState(callState.stop())
@@ -525,31 +532,26 @@ internal class CallController(
 
     private fun onOperatorMediaStateVideo(operatorMediaState: MediaState) {
         Logger.d(TAG, "newOperatorMediaState: video")
-        var formattedTime = DateUtils.formatElapsedTime(0)
-        if (callState.isCallOngoingAndOperatorConnected) {
-            formattedTime = callState.callStatus.time
-        }
-        emitViewState(callState.videoCallOperatorVideoStarted(operatorMediaState, formattedTime))
+        emitViewState(callState.videoCallOperatorVideoStarted(operatorMediaState, callDuration ?: DateUtils.formatElapsedTime(0)))
         connectingTimerCounter.stop()
     }
 
     private fun onOperatorMediaStateAudio(operatorMediaState: MediaState) {
         Logger.d(TAG, "newOperatorMediaState: audio")
-        var formattedTime = DateUtils.formatElapsedTime(0)
-        if (callState.isCallOngoingAndOperatorConnected) formattedTime = callState.callStatus.time
-        emitViewState(callState.audioCallStarted(operatorMediaState, formattedTime))
+        emitViewState(callState.audioCallStarted(operatorMediaState, callDuration ?: DateUtils.formatElapsedTime(0)))
         connectingTimerCounter.stop()
     }
 
-    private fun onOperatorMediaStateUnknown() {
+    private fun onOperatorMediaStateUnknown(isCallEnded: Boolean) {
         Logger.d(TAG, "newOperatorMediaState: null")
-        if (callState.isMediaEngagementStarted) {
+        // A transfer stays until the new operator picks up, as onNewOperatorMediaState explains.
+        if (callState.isMediaEngagementStarted && !callState.isTransferring) {
             emitViewState(callState.backToOngoing())
         }
-        callNotificationUseCase.removeAllNotifications()
         if (!connectingTimerCounter.isRunning) {
             connectingTimerCounter.startNew(Constants.CALL_TIMER_DELAY, Constants.CALL_TIMER_INTERVAL_VALUE)
         }
+        if (isCallEnded && !callState.isTransferring) onCallEnded()
     }
 
     private fun onEngagementStateChanged(state: State) {
@@ -560,6 +562,12 @@ internal class CallController(
                 emitViewState(callState.changeVisibility(false))
             }
 
+            // Not stop(): the queue is already left, so ending again would report a false engagement end.
+            is State.QueueingCanceled -> {
+                closeScreen()
+                view?.closeAfterQueueLeft()
+            }
+
             else -> {
                 //no op
             }
@@ -567,12 +575,37 @@ internal class CallController(
     }
 
     private fun handleEngagementStateUpdate(state: EngagementUpdateState) {
+        val isTransferEnded = callState.isTransferring &&
+            (state is EngagementUpdateState.OperatorChanged || state is EngagementUpdateState.OperatorConnected)
         when (state) {
             is EngagementUpdateState.Ongoing -> onEngagementOngoing(state.operator)
             is EngagementUpdateState.OperatorChanged -> onOperatorChanged(state.operator)
             is EngagementUpdateState.OperatorConnected -> onOperatorConnected(state.operator)
             EngagementUpdateState.Transferring -> onTransferring()
         }
+        if (isTransferEnded) onTransferEnded()
+    }
+
+    // Core sends a joining or rejoining call as DISCONNECTED audio, so only empty media means the new operator has no call.
+    // The new operator's media may never be sent after the pickup, so this cannot wait for it.
+    private fun onTransferEnded() {
+        if (latestOperatorMedia?.hasMedia == false) onCallEnded()
+    }
+
+    // This controller outlives the call screen, so a later call would show the old speaker choice.
+    // The audio side forgets the choice when the call ends, so only the button is reset here.
+    private fun onCallEnded() {
+        emitViewState(callState.speakerValueChanged(false))
+        openChatAfterCallEnded()
+    }
+
+    // Once the operator's call has ended, the call screen has nothing to show, so it opens the chat as the Chat button does.
+    // Call Visualizer has no chat. Without a view the visitor is not on the call screen,
+    // and opening the chat would mark them as coming from it. Opening the chat releases the view, so it runs only once.
+    private fun openChatAfterCallEnded() {
+        if (view == null || callState.isCallVisualizer) return
+        Logger.i(TAG, "The operator's call ended, opening the chat")
+        openChat()
     }
 
     private fun onEngagementOngoing(operator: Operator) {
@@ -597,15 +630,13 @@ internal class CallController(
         emitViewState(callState.operatorConnecting(operatorName, profileImgUrl))
     }
 
+    // Until the operator's media arrives, the call type is unknown. Guessing video here showed
+    // the video layout for a moment on every accepted audio call.
     private fun operatorConnected(operatorName: String, profileImgUrl: String?) {
-        if (callState.isCallOngoingAndOperatorIsConnecting) {
-            emitViewState(callState.operatorConnecting(operatorName, profileImgUrl))
-        } else {
-            if (callState.isAudioCall) {
-                onOperatorConnectedAndAudioCallOngoing(operatorName, profileImgUrl)
-            } else {
-                onOperatorConnectedAndVideoCallOngoing(operatorName, profileImgUrl)
-            }
+        when {
+            callState.isAudioCall -> onOperatorConnectedAndAudioCallOngoing(operatorName, profileImgUrl)
+            callState.isVideoCall -> onOperatorConnectedAndVideoCallOngoing(operatorName, profileImgUrl)
+            else -> emitViewState(callState.operatorConnecting(operatorName, profileImgUrl))
         }
     }
 

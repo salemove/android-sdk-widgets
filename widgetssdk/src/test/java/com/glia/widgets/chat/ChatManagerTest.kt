@@ -2,6 +2,7 @@ package com.glia.widgets.chat
 
 import android.os.Looper
 import com.glia.androidsdk.GliaException
+import com.glia.androidsdk.chat.ChatHistory
 import com.glia.androidsdk.chat.ChatMessage
 import com.glia.androidsdk.chat.OperatorMessage
 import com.glia.androidsdk.chat.SystemMessage
@@ -13,13 +14,16 @@ import com.glia.widgets.chat.domain.GliaLoadHistoryUseCase
 import com.glia.widgets.chat.domain.GliaOnMessageUseCase
 import com.glia.widgets.chat.domain.HandleCustomCardClickUseCase
 import com.glia.widgets.chat.domain.IsAuthenticatedUseCase
+import com.glia.widgets.chat.domain.LoadOlderHistoryUseCase
 import com.glia.widgets.chat.domain.SendUnsentMessagesUseCase
 import com.glia.widgets.chat.model.ChatItem
+import com.glia.widgets.chat.model.DeliveredItem
 import com.glia.widgets.chat.model.GvaButton
 import com.glia.widgets.chat.model.GvaQuickReplies
 import com.glia.widgets.chat.model.MediaUpgradeStartedTimerItem
 import com.glia.widgets.chat.model.NewMessagesDividerItem
 import com.glia.widgets.chat.model.OperatorAttachmentItem
+import com.glia.widgets.chat.model.OperatorChatItem
 import com.glia.widgets.chat.model.OperatorMessageItem
 import com.glia.widgets.chat.model.OperatorStatusItem
 import com.glia.widgets.chat.model.OutgoingMessage
@@ -40,11 +44,13 @@ import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.processors.BehaviorProcessor
 import io.reactivex.rxjava3.schedulers.Schedulers
+import io.reactivex.rxjava3.subjects.SingleSubject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -53,11 +59,13 @@ import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.spy
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
@@ -68,6 +76,7 @@ import java.util.UUID
 class ChatManagerTest {
     private lateinit var onMessageUseCase: GliaOnMessageUseCase
     private lateinit var loadHistoryUseCase: GliaLoadHistoryUseCase
+    private lateinit var loadOlderHistoryUseCase: LoadOlderHistoryUseCase
     private lateinit var addNewMessagesDividerUseCase: AddNewMessagesDividerUseCase
     private lateinit var shouldMarkMessagesReadUseCase: ShouldMarkMessagesReadUseCase
     private lateinit var markMessagesReadWithDelayUseCase: MarkMessagesReadWithDelayUseCase
@@ -95,6 +104,7 @@ class ChatManagerTest {
         state = ChatManager.State()
         onMessageUseCase = mock()
         loadHistoryUseCase = mock()
+        loadOlderHistoryUseCase = mock()
         addNewMessagesDividerUseCase = mock()
         shouldMarkMessagesReadUseCase = mock()
         markMessagesReadWithDelayUseCase = mock()
@@ -114,6 +124,7 @@ class ChatManagerTest {
         subjectUnderTest = ChatManager(
             onMessageUseCase,
             loadHistoryUseCase,
+            loadOlderHistoryUseCase,
             addNewMessagesDividerUseCase,
             shouldMarkMessagesReadUseCase,
             markMessagesReadWithDelayUseCase,
@@ -281,6 +292,7 @@ class ChatManagerTest {
             assertTrue(chatItems.count() == 1)
             assertTrue(chatItems.last() is OperatorStatusItem.Joined)
             assertFalse(chatItems.contains(OperatorStatusItem.Transferring))
+            assertEquals(chatItems.last(), operatorStatusItem)
         }
     }
 
@@ -393,10 +405,28 @@ class ChatManagerTest {
         state.mediaUpgradeTimerItem = oldItem
         state.chatItems.add(oldItem)
 
-        subjectUnderTest.mapMediaUpgradeTimerUpdated("11", state).apply {
+        subjectUnderTest.mapMediaUpgradeTimerUpdated("11", false, state).apply {
             assertTrue(chatItems.isNotEmpty())
             assertEquals(mediaUpgradeTimerItem!!.time, "11")
             assertEquals((chatItems.last() as MediaUpgradeStartedTimerItem.Audio).time, "11")
+        }
+    }
+
+    @Test
+    fun `mapMediaUpgradeTimerUpdated adds the video call item when it is missing`() {
+        subjectUnderTest.mapMediaUpgradeTimerUpdated("00:30", true, state).apply {
+            val expected = MediaUpgradeStartedTimerItem.Video("00:30")
+            assertEquals(listOf(expected), chatItems.filterIsInstance<MediaUpgradeStartedTimerItem>())
+            assertEquals(expected, mediaUpgradeTimerItem)
+        }
+    }
+
+    @Test
+    fun `mapMediaUpgradeTimerUpdated adds the audio call item when it is missing`() {
+        subjectUnderTest.mapMediaUpgradeTimerUpdated("00:30", false, state).apply {
+            val expected = MediaUpgradeStartedTimerItem.Audio("00:30")
+            assertEquals(listOf(expected), chatItems.filterIsInstance<MediaUpgradeStartedTimerItem>())
+            assertEquals(expected, mediaUpgradeTimerItem)
         }
     }
 
@@ -498,7 +528,7 @@ class ChatManagerTest {
 
         val subjectUnderTestSpy = spy(subjectUnderTest)
         subjectUnderTestSpy.mapAction(action, state)
-        verify(subjectUnderTestSpy).mapMediaUpgradeTimerUpdated(any(), any())
+        verify(subjectUnderTestSpy).mapMediaUpgradeTimerUpdated(any(), any(), any())
     }
 
     @Test
@@ -830,6 +860,182 @@ class ChatManagerTest {
     }
 
     @Test
+    fun `loadHistory refreshes history when it is already loaded`() {
+        whenever(isAuthenticatedUseCase()) doReturn true
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn false
+        historyLoaded.onNext(true)
+
+        val pendingMessage = OutgoingMessage.Text(content = "pending")
+        val pendingItem = VisitorMessageItem("pending", pendingMessage.messageId, isError = false)
+        state.chatItems.addAll(listOf(VisitorMessageItem("test 1", "client-id", isError = false), pendingItem))
+        state.chatItemIds.addAll(listOf("client-id", pendingMessage.messageId))
+        state.messagePreviews[pendingMessage.messageId] = pendingMessage
+
+        val transcriptCopy = mockChatMessage<VisitorMessage>("test 1")
+        whenever(appendHistoryChatMessageUseCase(any(), any(), any())) doAnswer {
+            it.getArgument<MutableList<ChatItem>>(0)
+                .add(VisitorMessageItem("test 1", transcriptCopy.chatMessage.id, isError = false))
+            Unit
+        }
+        whenever(loadHistoryUseCase()) doReturn Single.just(ChatHistoryResponse(listOf(transcriptCopy)))
+
+        val loadHistoryCallback: (Boolean) -> Unit = mock()
+
+        val testFlowable = subjectUnderTest.loadHistory(loadHistoryCallback).test()
+
+        testFlowable.assertValue { newState -> newState.chatItems.map { it.id } == listOf(transcriptCopy.chatMessage.id, pendingItem.id) }
+        verify(loadHistoryCallback).invoke(true)
+    }
+
+    @Test
+    fun `loadHistory drops the refreshed state when it is reset during the refresh`() {
+        whenever(isAuthenticatedUseCase()) doReturn true
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn false
+        historyLoaded.onNext(true)
+        state.chatItems.add(VisitorMessageItem("old", "old-id", isError = false))
+
+        val historySubject = SingleSubject.create<ChatHistoryResponse>()
+        whenever(loadHistoryUseCase()) doReturn historySubject
+
+        val testFlowable = subjectUnderTest.loadHistory(mock()).test()
+
+        val resetState = ChatManager.State()
+        stateProcessor.onNext(resetState)
+        historySubject.onSuccess(ChatHistoryResponse(emptyList()))
+
+        testFlowable.assertValue { it === resetState }
+    }
+
+    @Test
+    fun `loadHistory keeps the current chat items when the history refresh fails`() {
+        whenever(isAuthenticatedUseCase()) doReturn true
+        whenever(isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) doReturn false
+        historyLoaded.onNext(true)
+
+        whenever(loadHistoryUseCase()) doReturn Single.error(RuntimeException())
+
+        val existing = VisitorMessageItem("existing", "existing-id", isError = false)
+        state.chatItems.add(existing)
+
+        val loadHistoryCallback: (Boolean) -> Unit = mock()
+
+        val testFlowable = subjectUnderTest.loadHistory(loadHistoryCallback).test()
+
+        testFlowable.assertNoErrors().assertValue { it.chatItems == listOf<ChatItem>(existing) }
+        verify(loadHistoryCallback).invoke(true)
+    }
+
+    @Test
+    fun `refreshChatHistory replaces confirmed items with transcript copies and keeps unconfirmed ones`() {
+        val pendingMessage = OutgoingMessage.Text(content = "pending")
+        val failedMessage = OutgoingMessage.Text(content = "failed")
+        val pendingItem = VisitorMessageItem("pending", pendingMessage.messageId, isError = false)
+        val failedItem = VisitorMessageItem("failed", failedMessage.messageId, isError = true)
+        val tapToRetryItem = TapToRetryItem(messageId = failedMessage.messageId)
+        val timerItem = MediaUpgradeStartedTimerItem.Audio()
+
+        state.chatItems.addAll(
+            listOf(
+                VisitorMessageItem("test 1", "client-id", isError = false),
+                DeliveredItem(messageId = "client-id"),
+                pendingItem,
+                failedItem,
+                tapToRetryItem,
+                timerItem,
+                OperatorStatusItem.InQueue
+            )
+        )
+        state.chatItemIds.addAll(listOf("client-id", pendingMessage.messageId, failedMessage.messageId))
+        state.messagePreviews[pendingMessage.messageId] = pendingMessage
+        state.messagePreviews[failedMessage.messageId] = failedMessage
+        state.preEngagementChatItemIds.add(pendingMessage.messageId)
+        state.operatorStatusItem = OperatorStatusItem.InQueue
+        state.mediaUpgradeTimerItem = timerItem
+
+        val transcriptCopy = mockChatMessage<VisitorMessage>("test 1")
+        whenever(appendHistoryChatMessageUseCase(any(), any(), any())) doAnswer {
+            val items = it.getArgument<MutableList<ChatItem>>(0)
+            val message = it.getArgument<ChatMessageInternal>(1).chatMessage
+            items.add(VisitorMessageItem(message.content, message.id, isError = false))
+            Unit
+        }
+
+        val newState = subjectUnderTest.refreshChatHistory(ChatHistoryResponse(listOf(transcriptCopy)), state)
+
+        assertEquals(
+            listOf(transcriptCopy.chatMessage.id, pendingItem.id, failedItem.id, tapToRetryItem.id, timerItem.id, OperatorStatusItem.InQueue.id),
+            newState.chatItems.map { it.id }
+        )
+        // Carried ids must stay out of chatItemIds so delivery confirmation and echo
+        // reconciliation still pass the isNew gates after the refresh.
+        assertFalse(newState.chatItemIds.contains(pendingMessage.messageId))
+        assertFalse(newState.chatItemIds.contains(failedMessage.messageId))
+        assertSame(state.messagePreviews, newState.messagePreviews)
+        assertSame(state.preEngagementChatItemIds, newState.preEngagementChatItemIds)
+        assertEquals(OperatorStatusItem.InQueue, newState.operatorStatusItem)
+        assertSame(timerItem, newState.mediaUpgradeTimerItem)
+    }
+
+    @Test
+    fun `refreshChatHistory drops a status row that is no longer displayed`() {
+        state.chatItems.add(VisitorMessageItem("test 1", "client-id", isError = false))
+        state.operatorStatusItem = OperatorStatusItem.Transferring
+
+        val newState = subjectUnderTest.refreshChatHistory(ChatHistoryResponse(emptyList()), state)
+
+        assertTrue(newState.chatItems.isEmpty())
+        assertNull(newState.operatorStatusItem)
+    }
+
+    @Test
+    fun `refreshChatHistory keeps the joined operator status row`() {
+        subjectUnderTest.mapTransferring(state)
+        subjectUnderTest.mapOperatorJoined(ChatManager.Action.OperatorJoined("Operator", null), state)
+
+        val newState = subjectUnderTest.refreshChatHistory(ChatHistoryResponse(emptyList()), state)
+
+        val joinedItem = newState.chatItems.single()
+        assertTrue(joinedItem is OperatorStatusItem.Joined)
+        assertEquals(joinedItem, newState.operatorStatusItem)
+    }
+
+    @Test
+    fun `mapMessageSent marks a message delivered after refreshChatHistory carried it over`() {
+        val pendingMessage = OutgoingMessage.Text(content = "pending")
+        state.chatItems.add(VisitorMessageItem("pending", pendingMessage.messageId, isError = false))
+        state.chatItemIds.add(pendingMessage.messageId)
+        state.messagePreviews[pendingMessage.messageId] = pendingMessage
+
+        val refreshedState = subjectUnderTest.refreshChatHistory(ChatHistoryResponse(emptyList()), state)
+        subjectUnderTest.mapMessageSent(pendingMessage.messageId, refreshedState)
+
+        verify(appendNewChatMessageUseCase).markMessageDelivered(pendingMessage.messageId, refreshedState)
+    }
+
+    @Test
+    fun `mapNewMessage reconciles the echo of a message refreshChatHistory carried over`() {
+        val pendingMessage = OutgoingMessage.Text(content = "pending")
+        state.chatItems.add(VisitorMessageItem("pending", pendingMessage.messageId, isError = false))
+        state.chatItemIds.add(pendingMessage.messageId)
+        state.messagePreviews[pendingMessage.messageId] = pendingMessage
+
+        val refreshedState = subjectUnderTest.refreshChatHistory(ChatHistoryResponse(emptyList()), state)
+
+        val echoMessage = mock<VisitorMessage> {
+            on { id } doReturn pendingMessage.messageId
+            on { content } doReturn "pending"
+            on { timestamp } doReturn 100
+            on { senderType } doReturn mock()
+        }
+        val echo = mock<ChatMessageInternal> { on { chatMessage } doReturn echoMessage }
+
+        subjectUnderTest.mapNewMessage(echo, refreshedState)
+
+        verify(appendNewChatMessageUseCase).invoke(refreshedState, echo)
+        verify(appendNewChatMessageUseCase, never()).updateVisitorMessageContent(any(), any())
+    }
+
+    @Test
     fun `subscribeToState subscribes to history and messages`() {
         val chatMessageInternal = mockChatMessage<SystemMessage>()
         val messageId = chatMessageInternal.chatMessage.id
@@ -940,6 +1146,196 @@ class ChatManagerTest {
         whenever(loadHistoryUseCase()) doReturn Single.just(mock())
         subjectUnderTest.reloadHistoryIfNeeded()
         verify(loadHistoryUseCase).invoke()
+    }
+
+    @Test
+    fun `reloadHistoryIfNeeded marks history as loaded`() {
+        whenever(loadHistoryUseCase()) doReturn Single.just(ChatHistoryResponse(emptyList()))
+        subjectUnderTest.reloadHistoryIfNeeded()
+        assertEquals(true, historyLoaded.value)
+    }
+
+    @Test
+    fun `prependChatHistory inserts older items before existing ones in chronological order`() {
+        val existing = VisitorMessageItem("existing", "existing-id", isError = false)
+        state.chatItems.add(existing)
+        val older = mockChatMessage<VisitorMessage>("older")
+        val newer = mockChatMessage<VisitorMessage>("newer")
+        whenever(appendHistoryChatMessageUseCase(any(), any(), any())) doAnswer {
+            val items = it.getArgument<MutableList<ChatItem>>(0)
+            val message = it.getArgument<ChatMessageInternal>(1).chatMessage
+            items.add(VisitorMessageItem(message.content, message.id, isError = false))
+            Unit
+        }
+
+        val newState = subjectUnderTest.prependChatHistory(ChatHistoryResponse(listOf(older, newer)), state)
+
+        assertEquals(listOf(older.chatMessage.id, newer.chatMessage.id, "existing-id"), newState.chatItems.map { it.id })
+    }
+
+    @Test
+    fun `prependChatHistory passes isLatest false for every message`() {
+        val first = mockChatMessage<VisitorMessage>()
+        val second = mockChatMessage<OperatorMessage>()
+
+        subjectUnderTest.prependChatHistory(ChatHistoryResponse(listOf(first, second)), state)
+
+        verify(appendHistoryChatMessageUseCase, times(2)).invoke(any(), any(), eq(false))
+        verify(appendHistoryChatMessageUseCase, never()).invoke(any(), any(), eq(true))
+    }
+
+    @Test
+    fun `prependChatHistory skips messages already present`() {
+        val known = mockChatMessage<VisitorMessage>()
+        val fresh = mockChatMessage<VisitorMessage>()
+        state.chatItemIds.add(known.chatMessage.id)
+
+        subjectUnderTest.prependChatHistory(ChatHistoryResponse(listOf(known, fresh)), state)
+
+        verify(appendHistoryChatMessageUseCase).invoke(any(), eq(fresh), eq(false))
+        verify(appendHistoryChatMessageUseCase, never()).invoke(any(), eq(known), any())
+    }
+
+    @Test
+    fun `prependChatHistory does not touch new messages divider or operator image bookkeeping`() {
+        val operatorItem: OperatorChatItem = mock()
+        state.lastMessageWithVisibleOperatorImage = operatorItem
+
+        val newState = subjectUnderTest.prependChatHistory(ChatHistoryResponse(listOf(mockChatMessage<OperatorMessage>())), state)
+
+        verify(addNewMessagesDividerUseCase, never()).invoke(any(), any())
+        verify(markMessagesReadWithDelayUseCase, never()).invoke()
+        assertEquals(operatorItem, newState.lastMessageWithVisibleOperatorImage)
+        assertFalse(historyLoaded.value ?: true)
+    }
+
+    @Test
+    fun `prependChatHistory returns state unchanged for empty page`() {
+        val existing = VisitorMessageItem("existing", "existing-id", isError = false)
+        state.chatItems.add(existing)
+
+        val newState = subjectUnderTest.prependChatHistory(ChatHistoryResponse(emptyList()), state)
+
+        assertEquals(listOf(existing), newState.chatItems)
+        verify(appendHistoryChatMessageUseCase, never()).invoke(any(), any(), any())
+    }
+
+    @Test
+    fun `prependChatHistory stores the next older page key`() {
+        state.olderPage = mock()
+        val nextOlderPage: ChatHistory.OlderPage = mock()
+
+        val newState = subjectUnderTest.prependChatHistory(ChatHistoryResponse(emptyList(), olderPage = nextOlderPage), state)
+
+        assertSame(nextOlderPage, newState.olderPage)
+    }
+
+    @Test
+    fun `mapChatHistory stores the older page key`() {
+        val olderPage: ChatHistory.OlderPage = mock()
+
+        val newState = subjectUnderTest.mapChatHistory(ChatHistoryResponse(listOf(mockChatMessage<VisitorMessage>()), olderPage = olderPage), state)
+
+        assertSame(olderPage, newState.olderPage)
+    }
+
+    @Test
+    fun `mapChatHistory stores the older page key for an empty first page`() {
+        val olderPage: ChatHistory.OlderPage = mock()
+
+        val newState = subjectUnderTest.mapChatHistory(ChatHistoryResponse(emptyList(), olderPage = olderPage), state)
+
+        assertSame(olderPage, newState.olderPage)
+    }
+
+    @Test
+    fun `mapChatHistory clears the older page key when the response has none`() {
+        state.olderPage = mock()
+
+        val newState = subjectUnderTest.mapChatHistory(ChatHistoryResponse(emptyList()), state)
+
+        assertNull(newState.olderPage)
+    }
+
+    @Test
+    fun `loadOlderHistory passes the stored key, emits updated state and stores the next key`() {
+        val olderPage: ChatHistory.OlderPage = mock()
+        val nextOlderPage: ChatHistory.OlderPage = mock()
+        state.olderPage = olderPage
+        val older = mockChatMessage<VisitorMessage>("older")
+        whenever(loadOlderHistoryUseCase(olderPage)) doReturn Single.just(ChatHistoryResponse(listOf(older), olderPage = nextOlderPage))
+        whenever(appendHistoryChatMessageUseCase(any(), any(), any())) doAnswer {
+            val items = it.getArgument<MutableList<ChatItem>>(0)
+            val message = it.getArgument<ChatMessageInternal>(1).chatMessage
+            items.add(VisitorMessageItem(message.content, message.id, isError = false))
+            Unit
+        }
+        val stateObserver = stateProcessor.test()
+
+        subjectUnderTest.loadOlderHistory().test().assertValue(true)
+
+        assertEquals(listOf(older.chatMessage.id), stateProcessor.value?.chatItems?.map { it.id })
+        assertSame(nextOlderPage, stateProcessor.value?.olderPage)
+        assertTrue(subjectUnderTest.hasOlderHistory())
+        assertEquals(2, stateObserver.values().size)
+    }
+
+    @Test
+    fun `loadOlderHistory reports false after loading the oldest page`() {
+        state.olderPage = mock()
+        whenever(loadOlderHistoryUseCase(any())) doReturn Single.just(ChatHistoryResponse(emptyList()))
+
+        subjectUnderTest.loadOlderHistory().test().assertValue(false)
+
+        assertNull(stateProcessor.value?.olderPage)
+        assertFalse(subjectUnderTest.hasOlderHistory())
+    }
+
+    @Test
+    fun `loadOlderHistory without a key returns false without a request`() {
+        subjectUnderTest.loadOlderHistory().test().assertValue(false)
+
+        verify(loadOlderHistoryUseCase, never()).invoke(any())
+    }
+
+    @Test
+    fun `loadOlderHistory propagates use case error and keeps the key for a retry`() {
+        val olderPage: ChatHistory.OlderPage = mock()
+        state.olderPage = olderPage
+        val error = RuntimeException("expired")
+        whenever(loadOlderHistoryUseCase(olderPage)) doReturn Single.error(error)
+        val stateObserver = stateProcessor.test()
+
+        subjectUnderTest.loadOlderHistory().test().assertError(error)
+
+        assertEquals(1, stateObserver.values().size)
+        assertSame(olderPage, stateProcessor.value?.olderPage)
+    }
+
+    @Test
+    fun `loadOlderHistory drops a page that arrives after reset`() {
+        state.olderPage = mock()
+        val page = SingleSubject.create<ChatHistoryResponse>()
+        whenever(loadOlderHistoryUseCase(any())) doReturn page
+        val result = subjectUnderTest.loadOlderHistory().test()
+
+        subjectUnderTest.reset()
+        page.onSuccess(ChatHistoryResponse(listOf(mockChatMessage<VisitorMessage>()), olderPage = mock()))
+
+        result.assertValue(false)
+        assertTrue(stateProcessor.value?.chatItems.orEmpty().isEmpty())
+        assertNull(stateProcessor.value?.olderPage)
+        verify(appendHistoryChatMessageUseCase, never()).invoke(any(), any(), any())
+    }
+
+    @Test
+    fun `reset clears the older page key`() {
+        state.olderPage = mock()
+
+        subjectUnderTest.reset()
+
+        assertNull(stateProcessor.value?.olderPage)
+        assertFalse(subjectUnderTest.hasOlderHistory())
     }
 
     @Test

@@ -14,6 +14,7 @@ import com.glia.widgets.queue.toWidgetsType
 import io.reactivex.rxjava3.core.Flowable
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.processors.BehaviorProcessor
+import java.util.Optional
 import java.util.concurrent.TimeUnit
 import java.util.function.Consumer
 import com.glia.androidsdk.queuing.Queue as CoreSdkQueue
@@ -32,7 +33,9 @@ internal sealed interface QueuesState {
 
 internal interface QueueRepository {
     val queuesState: Flowable<QueuesState>
-    val relevantQueueIds: Single<List<String>>
+
+    /** The ID of the resolved queue, or an empty [Optional] when no queue is resolved. */
+    val relevantQueueId: Single<Optional<String>>
     fun initialize()
     fun fetchQueues()
 }
@@ -59,14 +62,13 @@ internal class QueueRepositoryImpl(
         .doOnSubscribe { fetchQueues() } // Try to fetch queues when the Entry Widget is requested
         .distinctUntilChanged()
 
-    private val _relevantQueueIds: Flowable<List<String>>
+    private val _relevantQueueId: Flowable<Optional<String>>
         get() = queuesState
             .filter { it !is QueuesState.Loading }
-            .map(QueuesState::queuesOrEmpty)
-            .map { queues -> queues.map { it.id } }
+            .map { Optional.ofNullable(it.queuesOrEmpty().firstOrNull()?.id) }
 
-    override val relevantQueueIds: Single<List<String>>
-        get() = _relevantQueueIds.firstOrError()
+    override val relevantQueueId: Single<Optional<String>>
+        get() = _relevantQueueId.firstOrError()
 
     @SuppressLint("CheckResult")
     override fun initialize() {
@@ -118,48 +120,61 @@ internal class QueueRepositoryImpl(
 
     @SuppressLint("CheckResult")
     private fun subscribeToQueueUpdates() {
-        _relevantQueueIds
-            .filter { it.isNotEmpty() }
+        _relevantQueueId
+            .filter { it.isPresent }
+            .map { it.get() }
             .distinctUntilChanged()
             .subscribe { gliaCore.subscribeToQueueStateUpdates(it, {}, queueUpdateCallback) }
     }
 
     @SuppressLint("CheckResult")
     private fun subscribeToQueues() {
-        Flowable.combineLatest(configurationManager.queueIdsObservable, siteQueues, ::Pair)
+        Flowable.combineLatest(configurationManager.queueIdObservable, siteQueues, ::Pair)
             .distinctUntilChanged()
-            .subscribe { (integratorQueueIds, siteQueues) ->
+            .subscribe { (integratorQueueId, siteQueues) ->
                 Logger.d(TAG, "Setting up queues. Site has ${siteQueues.count()} queues.")
-                onQueuesReceived(integratorQueueIds, siteQueues)
+                onQueuesReceived(integratorQueueId.orElse(null), siteQueues)
             }
     }
 
-    private fun onQueuesReceived(queueIds: List<String>, siteQueues: List<Queue>) {
+    private fun onQueuesReceived(queueId: String?, siteQueues: List<Queue>) {
+        val matchedQueue = queueId?.let { id -> siteQueues.firstOrNull { it.id == id } }
         when {
             siteQueues.isEmpty() -> {
                 Logger.w(TAG, "Setting up queues. Site has no queues.")
                 _queuesState.onNext(QueuesState.Empty)
             }
 
-            queueIds.isEmpty() -> {
-                Logger.i(TAG, "Setting up queues. Integrator specified an empty list of queues.")
-                setDefaultQueues(siteQueues)
+            queueId == null -> {
+                Logger.i(TAG, "Setting up queues. Integrator specified no queue.")
+                setDefaultQueue(siteQueues)
+            }
+
+            matchedQueue == null -> {
+                Logger.i(TAG, "Setting up queues. The queue provided by an integrator does not match any site queue.")
+                setDefaultQueue(siteQueues)
             }
 
             else -> {
-                matchQueues(queueIds, siteQueues)
+                Logger.i(TAG, "Setting up queues. The queue provided by an integrator matches a site queue.")
+                _queuesState.onNext(QueuesState.Queues(listOf(matchedQueue)))
             }
         }
     }
 
-    private fun setDefaultQueues(siteQueues: List<Queue>) {
+    private fun setDefaultQueue(siteQueues: List<Queue>) {
         val defaultQueues = siteQueues.filter { it.isDefault == true }
 
         Logger.i(TAG, "Setting up queues. Using ${defaultQueues.count()} default queues.")
-        if (defaultQueues.isEmpty()) {
+        // The backend does not guarantee an order for site queues, so pick by ID to keep the choice stable across refetches.
+        val defaultQueue = defaultQueues.minByOrNull { it.id }
+        if (defaultQueues.size > 1) {
+            Logger.w(TAG, "Setting up queues. Site has several default queues, using the one with the lowest ID.")
+        }
+        if (defaultQueue == null) {
             _queuesState.onNext(QueuesState.Empty)
         } else {
-            _queuesState.onNext(QueuesState.Queues(defaultQueues))
+            _queuesState.onNext(QueuesState.Queues(listOf(defaultQueue)))
         }
     }
 
@@ -181,19 +196,6 @@ internal class QueueRepositoryImpl(
         currentQueues[index] = currentQueue merge coreSdkQueue.toWidgetsType()
 
         _queuesState.onNext(QueuesState.Queues(currentQueues.toList()))
-    }
-
-    private fun matchQueues(queueIds: List<String>, siteQueues: List<Queue>) {
-        val matchedQueues = siteQueues.filter { queueIds.contains(it.id) }
-        Logger.i(
-            TAG,
-            "Setting up queues. ${matchedQueues.count()} out of ${queueIds.count()} queues provided by an integrator match with site queues."
-        )
-        if (matchedQueues.isEmpty()) {
-            setDefaultQueues(siteQueues)
-        } else {
-            _queuesState.onNext(QueuesState.Queues(matchedQueues))
-        }
     }
 
 }

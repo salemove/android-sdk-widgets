@@ -65,6 +65,9 @@ private fun GliaCoreException.Cause.toWidgetsType(): Cause =
         // The Widgets API does not expose a dedicated "already initialized" cause - repeated
         // initialization is an integrator input error, so it is reported as INVALID_INPUT.
         GliaCoreException.Cause.ALREADY_INITIALIZED -> Cause.INVALID_INPUT
+        // The Widgets API does not expose a dedicated "already authenticated" cause - authenticating
+        // an authenticated visitor is an integrator input error, so it is reported as INVALID_INPUT.
+        GliaCoreException.Cause.ALREADY_AUTHENTICATED -> Cause.INVALID_INPUT
     }
 
 internal fun GliaWidgetsException.toCoreType(): GliaCoreException = GliaCoreException(debugMessage, gliaCause.toCoreType())

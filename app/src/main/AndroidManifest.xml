@@ -58,14 +58,11 @@
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_notification" />
 
-        <provider
-            android:name="com.glia.widgets.InitializationProvider"
-            android:authorities="${applicationId}.InitializationProvider"
-            tools:node="remove" /> <!-- Used the custom provider from the testing Application -->
-
-        <provider
-            android:name=".InitializationProvider"
-            android:authorities="${applicationId}.InitializationProvider"
-            android:exported="false" />
+        <!-- Makes Firebase issue installation IDs, which it delivers to GliaFcmService.onRegistered.
+             Comment it out to test the deprecated registration tokens (onNewToken), and clear app
+             data after switching, because Firebase caches the previous identifier. -->
+        <meta-data
+            android:name="firebase_messaging_installation_id_enabled"
+            android:value="true" />
     </application>
 </manifest>

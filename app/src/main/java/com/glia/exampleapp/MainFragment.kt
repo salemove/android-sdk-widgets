@@ -27,10 +27,6 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.NavHostFragment
 import androidx.preference.PreferenceManager
-import com.glia.androidsdk.Engagement
-import com.glia.androidsdk.Glia
-import com.glia.androidsdk.fcm.GliaPushMessage
-import com.glia.androidsdk.omnibrowse.Omnibrowse
 import com.glia.exampleapp.ExampleAppConfigManager.createDefaultConfig
 import com.glia.exampleapp.Utils.getAuthenticationBehaviorFromPrefs
 import com.glia.widgets.GliaWidgets
@@ -38,6 +34,8 @@ import com.glia.widgets.GliaWidgetsException
 import com.glia.widgets.authentication.Authentication
 import com.glia.widgets.entrywidget.EntryWidget
 import com.glia.widgets.launcher.EngagementLauncher
+import com.glia.widgets.lifecycle.LifecycleEvent
+import com.glia.widgets.lifecycle.OnLifecycleEvent
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -48,6 +46,7 @@ class MainFragment : Fragment() {
 
     private var containerView: ConstraintLayout? = null
     private var authentication: Authentication? = null
+    private var isEngagementOngoing: Boolean = false
 
     private var pauseItem: MenuItem by Delegates.notNull()
     private var resumeItem: MenuItem by Delegates.notNull()
@@ -67,11 +66,11 @@ class MainFragment : Fragment() {
 
     private val engagementLauncher: EngagementLauncher by lazy {
         ensureInitialized()
-        GliaWidgets.getEngagementLauncher(getQueueIdsFromPrefs(sharedPreferences))
+        GliaWidgets.getEngagementLauncher(getQueueIdFromPrefs(sharedPreferences))
     }
 
     private val entryWidget: EntryWidget by lazy {
-        GliaWidgets.getEntryWidget(getQueueIdsFromPrefs(sharedPreferences))
+        GliaWidgets.getEntryWidget(getQueueIdFromPrefs(sharedPreferences))
     }
 
     private val pushNotificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
@@ -118,33 +117,24 @@ class MainFragment : Fragment() {
         val visitorContextAssetId = getContextAssetIdFromPrefs(sharedPreferences)
         view.findViewById<View>(R.id.chat_activity_button)
             .setOnClickListener {
-                if (!GliaWidgets.isInitialized()) {
-                    initGliaWidgets(legacy = true)
-                }
-                runCatching {
+                startEngagementWhenInitialized {
                     visitorContextAssetId?.run { engagementLauncher.startChat(requireActivity(), this) }
                         ?: engagementLauncher.startChat(requireActivity())
-                }.onFailure { error -> showToast("Error: ${error.message}") }
+                }
             }
         view.findViewById<View>(R.id.audio_call_button)
             .setOnClickListener {
-                if (!GliaWidgets.isInitialized()) {
-                    initGliaWidgets(legacy = true)
-                }
-                runCatching {
+                startEngagementWhenInitialized {
                     visitorContextAssetId?.run { engagementLauncher.startAudioCall(requireActivity(), this) }
                         ?: engagementLauncher.startAudioCall(requireActivity())
-                }.onFailure { error -> showToast("Error: ${error.message}") }
+                }
             }
         view.findViewById<View>(R.id.video_call_button)
             .setOnClickListener {
-                if (!GliaWidgets.isInitialized()) {
-                    initGliaWidgets(legacy = true)
-                }
-                runCatching {
+                startEngagementWhenInitialized {
                     visitorContextAssetId?.run { engagementLauncher.startVideoCall(requireActivity(), this) }
                         ?: engagementLauncher.startVideoCall(requireActivity())
-                }.onFailure { error -> showToast("Error: ${error.message}") }
+                }
             }
         view.findViewById<View>(R.id.message_center_activity_button)
             .setOnClickListener {
@@ -180,13 +170,13 @@ class MainFragment : Fragment() {
             pauseItem = findItem(R.id.lo_pause).setOnMenuItemClickListener {
                 it.isVisible = false
                 resumeItem.isVisible = true
-                Glia.getLiveObservation().pause()
+                GliaWidgets.getLiveObservation().pause()
                 true
             }
             resumeItem = findItem(R.id.lo_resume).setOnMenuItemClickListener {
                 it.isVisible = false
                 pauseItem.isVisible = true
-                Glia.getLiveObservation().resume()
+                GliaWidgets.getLiveObservation().resume()
                 true
             }
             ongoingEngagementItem = findItem(R.id.menu_engagement_ongoing)
@@ -208,15 +198,13 @@ class MainFragment : Fragment() {
                 }
             }
         }
-
-        handleOpensFromPushNotification()
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun requestPushNotificationPermission() = pushNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
 
     private fun initMenu() {
-        if (Glia.getCurrentEngagement().isPresent) {
+        if (isEngagementOngoing) {
             pauseItem.isVisible = true
             resumeItem.isVisible = false
             ongoingEngagementItem.isVisible = true
@@ -227,26 +215,10 @@ class MainFragment : Fragment() {
             ongoingEngagementItem.isVisible = false
             engagementEndedItem.isVisible = true
         }
-
-
-        Glia.on(Glia.Events.ENGAGEMENT) {
-            onEngagementStarted()
-
-            it.on(Engagement.Events.END) {
-                onEngagementEnded()
-            }
-        }
-
-        Glia.omnibrowse.on(Omnibrowse.Events.ENGAGEMENT) {
-            onEngagementStarted()
-
-            it.on(Engagement.Events.END) {
-                onEngagementEnded()
-            }
-        }
     }
 
     private fun onEngagementStarted() {
+        isEngagementOngoing = true
         view?.post {
             ongoingEngagementItem.isVisible = true
             engagementEndedItem.isVisible = false
@@ -256,6 +228,7 @@ class MainFragment : Fragment() {
     }
 
     private fun onEngagementEnded() {
+        isEngagementOngoing = false
         view?.post {
             ongoingEngagementItem.isVisible = false
             engagementEndedItem.isVisible = true
@@ -264,23 +237,12 @@ class MainFragment : Fragment() {
         }
     }
 
-    private fun handleOpensFromPushNotification() {
-        val push = Glia.getPushNotifications()
-            .handleOnMainActivityCreate(requireActivity().intent.extras) ?: return
-
-        if (push.type == GliaPushMessage.PushType.QUEUED_MESSAGE) {
-            authenticate { engagementLauncher.startSecureMessaging(requireActivity()) }
-        } else {
-            engagementLauncher.startChat(requireActivity())
-        }
-    }
-
     private fun authenticate(callback: OnAuthCallback) {
-        if (Glia.isInitialized() && authentication == null) {
+        if (GliaWidgets.isInitialized() && authentication == null) {
             prepareAuthentication()
             setupAuthButtonsVisibility()
         }
-        if (!Glia.isInitialized()) {
+        if (!GliaWidgets.isInitialized()) {
             thread {
                 initGliaWidgets()
                 requireActivity().runOnUiThread { showAuthenticationDialog(callback) }
@@ -292,24 +254,35 @@ class MainFragment : Fragment() {
         }
     }
 
+    override fun onDestroyView() {
+        if (GliaWidgets.isInitialized()) GliaWidgets.unsubscribeFromEvents(lifecycleEventListener)
+        super.onDestroyView()
+    }
+
     override fun onResume() {
         super.onResume()
 
-        if (Glia.isInitialized()) {
-            initMenu()
-
-            if (authentication == null) {
-                prepareAuthentication()
-            }
-            setupAuthButtonsVisibility()
-        }
+        if (GliaWidgets.isInitialized()) onGliaWidgetsInitialized()
 
         updatePushNotificationPermissionState()
     }
 
-    private fun setupAuthButtonsVisibility() {
+    /**
+     * Shows the controls that need an initialized SDK. [TestingAppLauncherActivity] calls this when its
+     * deep-link init completes, because that init finishes after this screen has already resumed.
+     */
+    fun onGliaWidgetsInitialized() {
+        initMenu()
+
+        if (authentication == null) {
+            prepareAuthentication()
+        }
+        setupAuthButtonsVisibility()
+    }
+
+    private fun setupAuthButtonsVisibility(isAuthenticated: Boolean? = authentication?.isAuthenticated) {
         if (activity == null || containerView == null) return
-        if (!Glia.isInitialized()) {
+        if (!GliaWidgets.isInitialized()) {
             requireActivity().runOnUiThread {
                 containerView!!.findViewById<View>(R.id.initGliaWidgetsButton).visibility = View.VISIBLE
                 containerView!!.findViewById<View>(R.id.authenticationButton).visibility = View.GONE
@@ -326,8 +299,8 @@ class MainFragment : Fragment() {
             containerView!!.findViewById<View>(R.id.visitor_code_button).visibility = View.VISIBLE
             containerView!!.findViewById<View>(R.id.visitor_code_switch_container).visibility = View.VISIBLE
         }
-        if (authentication == null) return
-        if (authentication!!.isAuthenticated) {
+        if (isAuthenticated == null) return
+        if (isAuthenticated) {
             requireActivity().runOnUiThread {
                 containerView!!.findViewById<View>(R.id.initGliaWidgetsButton).visibility = View.GONE
                 containerView!!.findViewById<View>(R.id.authenticationButton).visibility = View.GONE
@@ -346,22 +319,31 @@ class MainFragment : Fragment() {
         }
     }
 
-    private fun listenForCallVisualizerEngagements() {
-        // If a Visitor Code is displayed as embedded view, then it should be hidden on engagement start
-        GliaWidgets.getCallVisualizer().onEngagementStart {
-            activity?.runOnUiThread { removeVisitorCodeFromDedicatedView() }
+    // One instance, so the repeated subscribe calls from initGliaWidgets add no second listener.
+    private val lifecycleEventListener: OnLifecycleEvent = OnLifecycleEvent { event ->
+        activity?.runOnUiThread {
+            when (event) {
+                is LifecycleEvent.EngagementStarted -> {
+                    onEngagementStarted()
+                    // An embedded visitor code is no longer needed once an engagement starts.
+                    removeVisitorCodeFromDedicatedView()
+                }
+                is LifecycleEvent.EngagementEnded -> onEngagementEnded()
+                else -> {}
+            }
+            Toast.makeText(context, "Event: $event", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun getQueueIdsFromPrefs(sharedPreferences: SharedPreferences): List<String> {
-        val defaultQueues = sharedPreferences.getBoolean(resources.getString(R.string.pref_default_queues), false)
-        if (defaultQueues) {
-            return emptyList()
-        }
-        return listOf(getQueueIdFromPrefs(sharedPreferences))
+    private fun listenForGliaEvents() {
+        GliaWidgets.subscribeToEvents(lifecycleEventListener)
     }
 
-    private fun getQueueIdFromPrefs(sharedPreferences: SharedPreferences): String {
+    private fun getQueueIdFromPrefs(sharedPreferences: SharedPreferences): String? {
+        val defaultQueue = sharedPreferences.getBoolean(resources.getString(R.string.pref_default_queues), false)
+        if (defaultQueue) {
+            return null
+        }
         return Utils.getStringFromPrefs(
             R.string.pref_queue_id,
             getString(R.string.glia_queue_id),
@@ -529,47 +511,62 @@ class MainFragment : Fragment() {
     }
 
     private fun ensureInitialized() {
-        if (!Glia.isInitialized()) {
+        if (!GliaWidgets.isInitialized()) {
             initGliaWidgets()
         }
     }
 
-    private fun initGliaWidgets(legacy: Boolean = false) {
+    /**
+     * Starts an engagement once the SDK is ready. [GliaWidgets.init] completes asynchronously, so a
+     * launcher call issued in the same click handler would run before the SDK is usable.
+     */
+    private fun startEngagementWhenInitialized(startEngagement: () -> Unit) {
+        initGliaWidgets {
+            runCatching(startEngagement).onFailure { error -> showToast("Error: ${error.message}") }
+        }
+    }
+
+    private fun initGliaWidgets(onInitialized: (() -> Unit)? = null) {
         if (GliaWidgets.isInitialized()) {
             setupAuthButtonsVisibility()
-            listenForCallVisualizerEngagements()
+            listenForGliaEvents()
+            onInitialized?.invoke()
             return
         }
 
         val gliaWidgetsConfig = createDefaultConfig(
             context = requireActivity().applicationContext,
 //            uiJsonRemoteConfig = UnifiedUiConfigurationLoader.fetchLocalConfigSample(requireContext()),
-//            region = Region.Beta
+//            region = Region.Custom("beta")
         )
         val onComplete: () -> Unit = {
             prepareAuthentication()
             setupAuthButtonsVisibility()
-            listenForCallVisualizerEngagements()
+            listenForGliaEvents()
 
-            view?.post { initMenu() }
+            // onComplete may arrive on a background thread; the launcher needs the main thread.
+            view?.post {
+                initMenu()
+                onInitialized?.invoke()
+            }
         }
-        if (legacy) {
-            GliaWidgets.init(gliaWidgetsConfig)
-            onComplete()
-        } else {
-            GliaWidgets.init(
-                gliaWidgetsConfig,
-                onComplete = onComplete,
-                onError = { error ->
-                    showToast(error.message.toString())
-                }
-            )
-        }
+        GliaWidgets.init(
+            gliaWidgetsConfig,
+            onComplete = onComplete,
+            onError = { error ->
+                showToast(error.message.toString())
+            }
+        )
     }
 
     private fun prepareAuthentication() {
         val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(requireContext())
         authentication = GliaWidgets.getAuthentication(getAuthenticationBehaviorFromPrefs(sharedPreferences, resources))
+        // The SDK keeps this listener for the whole process, so it must not hold the fragment.
+        val appContext = requireContext().applicationContext
+        authentication?.setTokenExpiredListener {
+            Toast.makeText(appContext, "The JWT expired. Refresh it to continue.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun authenticate(
@@ -613,8 +610,10 @@ class MainFragment : Fragment() {
     private fun clearSession() {
         ensureInitialized()
 
-        GliaWidgets.clearVisitorSession()
-        setupAuthButtonsVisibility()
+        GliaWidgets.clearVisitorData()
+        // clearVisitorData always de-authenticates, but Core does it in the background,
+        // so isAuthenticated can still be true right after the call.
+        setupAuthButtonsVisibility(isAuthenticated = false)
     }
 
     // For testing the embedded Entry Widget
@@ -645,9 +644,10 @@ class MainFragment : Fragment() {
     }
 
     private fun removeVisitorCodeFromDedicatedView() {
-        val cv = containerView!!.findViewById<CardView>(R.id.visitor_code_container)
-        cv.removeAllViews()
-        cv.visibility = View.GONE
+        containerView?.findViewById<CardView>(R.id.visitor_code_container)?.let { cv ->
+            cv.removeAllViews()
+            cv.visibility = View.GONE
+        }
     }
 
     private fun showToast(message: String) {

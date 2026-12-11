@@ -6,9 +6,12 @@ import android.app.Activity
 import com.glia.androidsdk.Engagement
 import com.glia.androidsdk.comms.MediaUpgradeOffer
 import com.glia.widgets.chat.ChatActivity
+import com.glia.widgets.engagement.EngagementUpdateState
+import com.glia.widgets.engagement.State as EngagementState
 import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCase
 import com.glia.widgets.engagement.domain.CheckMediaUpgradePermissionsUseCase
 import com.glia.widgets.engagement.domain.DeclineMediaUpgradeOfferUseCase
+import com.glia.widgets.engagement.domain.EngagementStateUseCase
 import com.glia.widgets.engagement.domain.MediaUpgradeOfferData
 import com.glia.widgets.engagement.domain.OperatorMediaUpgradeOfferUseCase
 import com.glia.widgets.helper.DialogHolderActivity
@@ -38,12 +41,14 @@ import org.junit.Test
 class OperatorRequestControllerTest {
     private val mediaUpgradeRequest = PublishProcessor.create<MediaUpgradeOfferData>()
     private val acceptMediaUpgradeRequestResult = PublishProcessor.create<MediaUpgradeOffer>()
+    private val engagementState = PublishProcessor.create<EngagementState>()
 
     private lateinit var operatorMediaUpgradeOfferUseCase: OperatorMediaUpgradeOfferUseCase
     private lateinit var acceptMediaUpgradeOfferUseCase: AcceptMediaUpgradeOfferUseCase
     private lateinit var declineMediaUpgradeOfferUseCase: DeclineMediaUpgradeOfferUseCase
     private lateinit var checkMediaUpgradePermissionsUseCase: CheckMediaUpgradePermissionsUseCase
     private lateinit var setOverlayPermissionRequestDialogShownUseCase: SetOverlayPermissionRequestDialogShownUseCase
+    private lateinit var engagementStateUseCase: EngagementStateUseCase
     private lateinit var dialogController: DialogContract.Controller
     private lateinit var dialogCallbackSlot: CapturingSlot<DialogContract.Controller.Callback>
 
@@ -52,6 +57,7 @@ class OperatorRequestControllerTest {
     @Before
     fun setUp() {
         RxAndroidPlugins.setInitMainThreadSchedulerHandler { Schedulers.trampoline() }
+        Logger.setIsDebug(false)
         operatorMediaUpgradeOfferUseCase = mockk(relaxUnitFun = true)
         every { operatorMediaUpgradeOfferUseCase() } returns mediaUpgradeRequest
 
@@ -61,6 +67,8 @@ class OperatorRequestControllerTest {
         declineMediaUpgradeOfferUseCase = mockk(relaxUnitFun = true)
         checkMediaUpgradePermissionsUseCase = mockk(relaxUnitFun = true)
         setOverlayPermissionRequestDialogShownUseCase = mockk(relaxUnitFun = true)
+        engagementStateUseCase = mockk()
+        every { engagementStateUseCase() } returns engagementState
         dialogController = mockk(relaxUnitFun = true)
 
         dialogCallbackSlot = slot()
@@ -71,11 +79,13 @@ class OperatorRequestControllerTest {
             declineMediaUpgradeOfferUseCase,
             checkMediaUpgradePermissionsUseCase,
             setOverlayPermissionRequestDialogShownUseCase,
+            engagementStateUseCase,
             dialogController
         )
 
         verify { operatorMediaUpgradeOfferUseCase() }
         verify { acceptMediaUpgradeOfferUseCase.result }
+        verify { engagementStateUseCase() }
         verify { dialogController.addCallback(capture(dialogCallbackSlot)) }
     }
 
@@ -87,6 +97,7 @@ class OperatorRequestControllerTest {
             acceptMediaUpgradeOfferUseCase,
             declineMediaUpgradeOfferUseCase,
             checkMediaUpgradePermissionsUseCase,
+            engagementStateUseCase,
             dialogController
         )
     }
@@ -96,6 +107,69 @@ class OperatorRequestControllerTest {
         val data: MediaUpgradeOfferData = mockk()
         mediaUpgradeRequest.onNext(data)
         verify { dialogController.showUpgradeDialog(data) }
+    }
+
+    @Test
+    fun `Transferring closes the media upgrade dialog shown on screen`() {
+        every { dialogController.dismissMediaUpgradeDialog() } returns true
+        val state = controller.state.test()
+
+        engagementState.onNext(EngagementState.Update(mockk(), EngagementUpdateState.Transferring))
+
+        verify { dialogController.dismissMediaUpgradeDialog() }
+        state.assertNotComplete().assertValue(OneTimeEvent(OperatorRequestContract.State.CloseMediaUpgradeDialog))
+    }
+
+    @Test
+    fun `Transfer to secure conversation closes the media upgrade dialog shown on screen`() {
+        every { dialogController.dismissMediaUpgradeDialog() } returns true
+        val state = controller.state.test()
+
+        engagementState.onNext(EngagementState.TransferredToSecureConversation)
+
+        verify { dialogController.dismissMediaUpgradeDialog() }
+        state.assertNotComplete().assertValue(OneTimeEvent(OperatorRequestContract.State.CloseMediaUpgradeDialog))
+    }
+
+    @Test
+    fun `Transferring drops a replaced or queued media upgrade dialog without emitting CloseMediaUpgradeDialog`() {
+        every { dialogController.dismissMediaUpgradeDialog() } returns false
+        val state = controller.state.test()
+
+        engagementState.onNext(EngagementState.Update(mockk(), EngagementUpdateState.Transferring))
+
+        verify { dialogController.dismissMediaUpgradeDialog() }
+        state.assertNotComplete().assertNoValues()
+    }
+
+    @Test
+    fun `Transfer to secure conversation drops a replaced or queued media upgrade dialog without emitting CloseMediaUpgradeDialog`() {
+        every { dialogController.dismissMediaUpgradeDialog() } returns false
+        val state = controller.state.test()
+
+        engagementState.onNext(EngagementState.TransferredToSecureConversation)
+
+        verify { dialogController.dismissMediaUpgradeDialog() }
+        state.assertNotComplete().assertNoValues()
+    }
+
+    @Test
+    fun `Operator change to another operator closes the media upgrade dialog shown on screen`() {
+        every { dialogController.dismissMediaUpgradeDialog() } returns true
+        val state = controller.state.test()
+
+        engagementState.onNext(EngagementState.Update(mockk(), EngagementUpdateState.OperatorChanged(mockk())))
+
+        verify { dialogController.dismissMediaUpgradeDialog() }
+        state.assertNotComplete().assertValue(OneTimeEvent(OperatorRequestContract.State.CloseMediaUpgradeDialog))
+    }
+
+    @Test
+    fun `Other engagement states leave the media upgrade dialog alone`() {
+        engagementState.onNext(EngagementState.Update(mockk(), EngagementUpdateState.OperatorConnected(mockk())))
+        engagementState.onNext(EngagementState.EngagementStarted(isCallVisualizer = false))
+
+        verify(exactly = 0) { dialogController.dismissMediaUpgradeDialog() }
     }
 
     @Test

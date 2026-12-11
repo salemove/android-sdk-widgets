@@ -4,9 +4,12 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import com.glia.androidsdk.Engagement
 import com.glia.androidsdk.comms.MediaUpgradeOffer
+import com.glia.widgets.engagement.EngagementUpdateState
+import com.glia.widgets.engagement.State as EngagementState
 import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCase
 import com.glia.widgets.engagement.domain.CheckMediaUpgradePermissionsUseCase
 import com.glia.widgets.engagement.domain.DeclineMediaUpgradeOfferUseCase
+import com.glia.widgets.engagement.domain.EngagementStateUseCase
 import com.glia.widgets.engagement.domain.MediaUpgradeOfferData
 import com.glia.widgets.engagement.domain.OperatorMediaUpgradeOfferUseCase
 import com.glia.widgets.helper.DialogHolderActivity
@@ -30,6 +33,7 @@ internal class OperatorRequestController(
     private val declineMediaUpgradeOfferUseCase: DeclineMediaUpgradeOfferUseCase,
     private val checkMediaUpgradePermissionsUseCase: CheckMediaUpgradePermissionsUseCase,
     private val setOverlayPermissionRequestDialogShownUseCase: SetOverlayPermissionRequestDialogShownUseCase,
+    engagementStateUseCase: EngagementStateUseCase,
     private val dialogController: DialogContract.Controller,
 ) : OperatorRequestContract.Controller {
 
@@ -41,7 +45,25 @@ internal class OperatorRequestController(
     init {
         operatorMediaUpgradeOfferUseCase().subscribe(::handleMediaUpgradeOffer)
         acceptMediaUpgradeOfferUseCase.result.subscribe(::handleMediaUpgradeOfferAcceptResult)
+        engagementStateUseCase().filter(::isOfferWithdrawn).subscribe({ closeMediaUpgradeDialog() }) {
+            Logger.e(TAG, "Failed to observe engagement transfers", it)
+        }
         dialogController.addCallback(dialogCallback)
+    }
+
+    private fun isOfferWithdrawn(state: EngagementState): Boolean =
+        state is EngagementState.TransferredToSecureConversation ||
+            (state is EngagementState.Update &&
+                (state.updateState == EngagementUpdateState.Transferring || state.updateState is EngagementUpdateState.OperatorChanged))
+
+    // Core has no event for a withdrawn offer, so the previous operator's offer is closed here.
+    // It is left unanswered: the backend drops it with the transfer. An operator-to-operator
+    // transfer arrives as an operator change, not as Transferring.
+    private fun closeMediaUpgradeDialog() {
+        if (dialogController.dismissMediaUpgradeDialog()) {
+            Logger.i(TAG, "Media upgrade offer closed by transfer")
+            _state.onNext(State.CloseMediaUpgradeDialog)
+        }
     }
 
     private fun handleMediaUpgradeOfferAcceptResult(mediaUpgradeOffer: MediaUpgradeOffer) {

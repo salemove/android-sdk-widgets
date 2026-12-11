@@ -12,6 +12,7 @@ internal interface OperatorRequestContract {
         data class RequestMediaUpgrade(val data: MediaUpgradeOfferData) : State
         data class OpenCallActivity(val mediaType: Engagement.MediaType) : State
         object DismissAlertDialog : State
+        object CloseMediaUpgradeDialog : State
         data class DisplayToast(val message: String) : State
         object OpenOverlayPermissionScreen : State
     }

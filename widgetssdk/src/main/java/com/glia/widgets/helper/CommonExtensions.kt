@@ -19,6 +19,7 @@ import com.glia.androidsdk.chat.AttachmentFile
 import com.glia.androidsdk.chat.ChatMessage
 import com.glia.androidsdk.chat.MessageAttachment
 import com.glia.androidsdk.chat.SingleChoiceAttachment
+import com.glia.androidsdk.comms.Media
 import com.glia.androidsdk.comms.MediaDirection
 import com.glia.androidsdk.comms.MediaQuality
 import com.glia.androidsdk.comms.MediaState
@@ -28,7 +29,6 @@ import com.glia.telemetry_lib.EventAttribute
 import com.glia.telemetry_lib.GliaLogger
 import com.glia.telemetry_lib.LogEvents
 import com.glia.widgets.GliaWidgetsConfig
-import com.glia.widgets.GliaWidgetsConfig.Regions
 import com.glia.widgets.GliaWidgetsException
 import com.glia.widgets.Region
 import com.glia.widgets.UiTheme
@@ -92,6 +92,9 @@ internal val MediaState.hasAudio: Boolean get() = audio != null
 internal val MediaState.hasVideo: Boolean get() = video != null
 internal val MediaState.hasMedia: Boolean get() = hasAudio || hasVideo
 
+// Core keeps the audio with status DISCONNECTED while a call joins, rejoins or transfers.
+internal val MediaState.hasConnectedAudio: Boolean get() = audio.let { it != null && it.status != Media.Status.DISCONNECTED }
+
 internal val MediaUpgradeOffer.isAudio: Boolean get() = video == MediaDirection.NONE && audio == MediaDirection.TWO_WAY
 internal val MediaUpgradeOffer.isTwoWayVideo: Boolean get() = video == MediaDirection.TWO_WAY
 internal val MediaUpgradeOffer.isOneWayVideo: Boolean get() = video == MediaDirection.ONE_WAY
@@ -144,7 +147,7 @@ internal val String?.orNotApplicable: String
 internal fun GliaWidgetsConfig.toCoreType(): CoreConfiguration {
     val siteId = siteId.requireNotNull { "Site ID is required" }
     context.requireNotNull { "Context is required" }
-    val region = requireRegion(region, regionString)
+    val region = region.requireNotNull { "Region is required" }
 
     return CoreConfiguration(
         siteId = siteId,
@@ -154,43 +157,19 @@ internal fun GliaWidgetsConfig.toCoreType(): CoreConfiguration {
     )
 }
 
-/**
- * Takes either region enum or region string and returns region enum.
- * Validates that only one of the parameters is provided, and if it is the String one, it is one of the known regions.
- * This is to support both new and deprecated way of setting region in the builder, but to deal only with enum internally.
- */
-private fun requireRegion(region: Region?, regionString: String?): Region = when {
-    // Both parameters are provided
-    region != null && regionString != null -> throwGliaException(GliaWidgetsException.Cause.INVALID_INPUT) {
-        "`setRegion(region: Region)` and `setRegion(region: String)` are mutually exclusive"
-    }
-    // Enum parameter is provided
-    region != null -> region
-    // None of the parameters is provided
-    regionString == null -> throwGliaException(GliaWidgetsException.Cause.INVALID_INPUT) {
-        "`setRegion(region: Region)` or `setRegion(region: String)` is required"
-    }
-
-    Regions.US.equals(regionString, ignoreCase = true) -> Region.US
-    Regions.EU.equals(regionString, ignoreCase = true) -> Region.EU
-
-    // Unknown region string provided
-    else -> throwGliaException(GliaWidgetsException.Cause.INVALID_INPUT) { "Unknown region: $regionString" }
-}
-
 internal fun Region.toCoreType(): CoreRegion = when (this) {
     Region.US -> CoreRegion.US
     Region.EU -> CoreRegion.EU
-    Region.Beta -> CoreRegion.Beta
-    is Region.Custom -> CoreRegion.Custom(host)
+    // Glia's internal testing uses Custom("beta"). Core gives Beta its own TURN servers,
+    // so it must become Core's Beta region, not a custom host.
+    is Region.Custom -> if (host.equals("beta", ignoreCase = true)) CoreRegion.Beta else CoreRegion.Custom(host)
 }
 
 // For logging only!!
 internal val Region.stringValue: String
     get() = when (this) {
-        Region.US -> Regions.US
-        Region.EU -> Regions.EU
-        Region.Beta -> "beta"
+        Region.US -> "us"
+        Region.EU -> "eu"
         is Region.Custom -> "region: custom, host: $host"
     }
 

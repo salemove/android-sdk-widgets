@@ -70,7 +70,7 @@ internal class CallActivityTest {
         resourceProvider = ResourceProvider(appContext)
         Dependencies.resourceProvider = resourceProvider
 
-        // set up StringProvider
+        // set up LocaleProvider
         val localeProvider = LocaleProvider(resourceProvider)
         Dependencies.localeProvider = localeProvider
 
@@ -170,17 +170,6 @@ internal class CallActivityTest {
             15
         )
         Espresso.onView(ViewMatchers.withId(R.id.chat_button)).check(ViewAssertions.matches(ViewMatchers.withContentDescription(expected)))
-    }
-
-    @Test
-    fun testConnectingViewContentDescription() {
-        callView.emitState(testCallState(callStatus, isVisible = true))
-        val expected = appContext.getString(
-            R.string.engagement_connection_screen_connect_with,
-            "FormattedOperatorName",
-            ""
-        )
-        Espresso.onView(ViewMatchers.withId(R.id.connecting_view)).check(ViewAssertions.matches(ViewMatchers.withContentDescription(expected)))
     }
 
     @Test

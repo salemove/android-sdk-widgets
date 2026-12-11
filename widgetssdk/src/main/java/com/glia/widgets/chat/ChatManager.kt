@@ -2,6 +2,7 @@ package com.glia.widgets.chat
 
 import android.text.format.DateUtils
 import androidx.annotation.VisibleForTesting
+import com.glia.androidsdk.chat.ChatHistory
 import com.glia.androidsdk.chat.OperatorMessage
 import com.glia.androidsdk.chat.SingleChoiceAttachment
 import com.glia.androidsdk.chat.SystemMessage
@@ -16,6 +17,7 @@ import com.glia.widgets.chat.domain.GliaLoadHistoryUseCase
 import com.glia.widgets.chat.domain.GliaOnMessageUseCase
 import com.glia.widgets.chat.domain.HandleCustomCardClickUseCase
 import com.glia.widgets.chat.domain.IsAuthenticatedUseCase
+import com.glia.widgets.chat.domain.LoadOlderHistoryUseCase
 import com.glia.widgets.chat.domain.SendUnsentMessagesUseCase
 import com.glia.widgets.chat.model.ChatItem
 import com.glia.widgets.chat.model.CustomCardChatItem
@@ -42,6 +44,7 @@ import com.glia.widgets.internal.secureconversations.domain.ShouldMarkMessagesRe
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.core.BackpressureStrategy
 import io.reactivex.rxjava3.core.Flowable
+import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.processors.BehaviorProcessor
@@ -51,6 +54,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers
 internal class ChatManager(
     private val onMessageUseCase: GliaOnMessageUseCase,
     private val loadHistoryUseCase: GliaLoadHistoryUseCase,
+    private val loadOlderHistoryUseCase: LoadOlderHistoryUseCase,
     private val addNewMessagesDividerUseCase: AddNewMessagesDividerUseCase,
     private val shouldMarkMessagesReadUseCase: ShouldMarkMessagesReadUseCase,
     private val markMessagesReadWithDelayUseCase: MarkMessagesReadWithDelayUseCase,
@@ -120,14 +124,33 @@ internal class ChatManager(
 
     @VisibleForTesting
     fun loadHistory(onHistoryLoaded: (hasHistory: Boolean) -> Unit): Flowable<State> {
-        val historyEvent = if (isAuthenticatedUseCase() || isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement) {
-            loadHistoryUseCase()
+        val historyEvent = when {
+            !isAuthenticatedUseCase() && !isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement -> {
+                onHistoryLoaded(false)
+                state.firstOrError()
+            }
+
+            historyLoaded.value == true -> state.firstOrError()
+                .flatMap { current ->
+                    loadHistoryUseCase()
+                        .map { historyResponse -> refreshChatHistory(historyResponse, current) }
+                        .onErrorReturn {
+                            Logger.e(TAG, "Chat history refresh failed, keeping the current chat items", it)
+                            current
+                        }
+                        // reset() replaces State when the engagement ends or the visitor changes; a
+                        // refresh that completes afterwards must not bring the old items back.
+                        .map { refreshed ->
+                            val liveState = state.value
+                            if (liveState == null || liveState === current) refreshed else liveState
+                        }
+                }
+                .doOnSuccess { onHistoryLoaded(it.chatItems.isNotEmpty()) }
+
+            else -> loadHistoryUseCase()
                 .doOnSuccess { historyLoaded.onNext(true) }
                 .zipWith(state.firstOrError(), ::mapChatHistory)
                 .doOnSuccess { onHistoryLoaded(it.chatItems.isNotEmpty()) }
-        } else {
-            onHistoryLoaded(false)
-            state.firstOrError()
         }
 
         return historyEvent.toFlowable()
@@ -184,6 +207,7 @@ internal class ChatManager(
 
     @VisibleForTesting
     fun mapChatHistory(historyResponse: ChatHistoryResponse, state: State): State {
+        state.olderPage = historyResponse.olderPage
         if (historyResponse.items.isEmpty()) return state
         val chatItems: MutableList<ChatItem> = mutableListOf()
         val rawItems = historyResponse.items
@@ -205,6 +229,41 @@ internal class ChatManager(
         state.chatItems.addAll(chatItems)
 
         return state
+    }
+
+    /**
+     * Rebuilds the state from a re-fetched transcript when the chat is reopened with a retained,
+     * already-populated state. A sent message is shown under its client id while its transcript
+     * copy carries only the server entry id, so [mapChatHistory]'s id-based dedup cannot match
+     * them and merging would duplicate every sent message. Confirmed items are replaced by their
+     * transcript copies, and their "Delivered" labels are dropped — transcripts do not carry
+     * them; unconfirmed sends (their payloads stay in
+     * [State.messagePreviews] until delivery) and the displayed status rows, which the transcript
+     * never carries, are carried over.
+     */
+    @VisibleForTesting
+    fun refreshChatHistory(historyResponse: ChatHistoryResponse, state: State): State {
+        val refreshedState = State(
+            preEngagementChatItemIds = state.preEngagementChatItemIds,
+            messagePreviews = state.messagePreviews
+        )
+
+        mapChatHistory(historyResponse, refreshedState)
+
+        // Carried ids stay out of chatItemIds: the delivery confirmation and the echo of a carried
+        // send must pass the isNew gates (echo dedup happens via messagePreviews instead).
+        val carriedOverItems = state.chatItems.filter { it.isCarriedOverOnRefresh(state) }
+        refreshedState.chatItems.addAll(carriedOverItems)
+        refreshedState.operatorStatusItem = state.operatorStatusItem?.takeIf(carriedOverItems::contains)
+        refreshedState.mediaUpgradeTimerItem = state.mediaUpgradeTimerItem?.takeIf(carriedOverItems::contains)
+
+        return refreshedState
+    }
+
+    private fun ChatItem.isCarriedOverOnRefresh(state: State): Boolean = when {
+        id in state.messagePreviews -> true
+        this is TapToRetryItem -> messageId in state.messagePreviews
+        else -> this == state.operatorStatusItem || this == state.mediaUpgradeTimerItem
     }
 
     /**
@@ -265,7 +324,7 @@ internal class ChatManager(
             is Action.OnMediaUpgradeStarted -> mapMediaUpgrade(action.isVideo, state)
             Action.OnMediaUpgradeToVideo -> mapUpgradeMediaToVideo(state)
             Action.OnMediaUpgradeCanceled -> mapMediaUpgradeCanceled(state)
-            is Action.OnMediaUpgradeTimerUpdated -> mapMediaUpgradeTimerUpdated(action.formattedValue, state)
+            is Action.OnMediaUpgradeTimerUpdated -> mapMediaUpgradeTimerUpdated(action.formattedValue, action.isVideo, state)
             is Action.CustomCardClicked -> mapCustomCardClicked(action, state)
             Action.ChatRestored, Action.None -> state
             is Action.AttachmentPreviewAdded -> mapAttachmentPreviewAdded(action.attachment, action.outgoingMessage, state)
@@ -358,8 +417,10 @@ internal class ChatManager(
     }
 
     @VisibleForTesting
-    fun mapMediaUpgradeTimerUpdated(formattedValue: String, state: State): State = state.apply {
-        val oldItem = state.mediaUpgradeTimerItem ?: return@apply
+    fun mapMediaUpgradeTimerUpdated(formattedValue: String, isVideo: Boolean, state: State): State = state.apply {
+        // The chat drops actions sent before its history loads, so a timer update may arrive before the call item exists.
+        if (mediaUpgradeTimerItem == null) mapMediaUpgrade(isVideo, this)
+        val oldItem = mediaUpgradeTimerItem ?: return@apply
 
         if (oldItem.time == formattedValue) return@apply
 
@@ -402,9 +463,9 @@ internal class ChatManager(
     @VisibleForTesting
     fun mapOperatorJoined(action: Action.OperatorJoined, state: State): State = state.apply {
         chatItems -= OperatorStatusItem.Transferring
-        chatItems += action.run {
-            OperatorStatusItem.Joined(operatorFormattedName, operatorImageUrl)
-        }
+        val joinedItem = action.run { OperatorStatusItem.Joined(operatorFormattedName, operatorImageUrl) }
+        operatorStatusItem = joinedItem
+        chatItems += joinedItem
     }
 
     @VisibleForTesting
@@ -483,10 +544,54 @@ internal class ChatManager(
         val loadHistory = historyLoaded.firstElement()
             .filter { !it }
             .flatMap { loadHistoryUseCase().toMaybe() }
+            .doOnSuccess { historyLoaded.onNext(true) }
             .zipWith(state.firstElement(), ::mapChatHistory)
             .subscribe(state::onNext, { Logger.e(TAG, "Chat reload failed", it) }, { Logger.i(TAG, "Chat history is already loaded") })
 
         compositeDisposable.add(loadHistory)
+    }
+
+    /** Whether the most recent history load left an older page to load. */
+    fun hasOlderHistory(): Boolean = state.value?.olderPage != null
+
+    /**
+     * Loads the older page the stored key points at, prepends it to the current chat items and
+     * emits the new state. Completes with whether a further older page remains, or `false` without
+     * a request when there is no key. Errors propagate to the caller and leave the state, key
+     * included, untouched so the next call retries the same page.
+     */
+    fun loadOlderHistory(): Single<Boolean> = state.firstOrError().flatMap { current ->
+        val olderPage: ChatHistory.OlderPage = current.olderPage ?: return@flatMap Single.just(false)
+        loadOlderHistoryUseCase(olderPage)
+            // reset() replaces State when the engagement ends or the visitor changes; a page that
+            // arrives afterwards must not bring the old items or key into the new state.
+            .filter { current === state.value }
+            .map { prependChatHistory(it, current) }
+            .doOnSuccess(state::onNext)
+            .map { it.olderPage != null }
+            .defaultIfEmpty(false)
+    }
+
+    @VisibleForTesting
+    fun prependChatHistory(historyResponse: ChatHistoryResponse, state: State): State {
+        state.olderPage = historyResponse.olderPage
+        val olderMessages: List<ChatMessageInternal> = historyResponse.items
+        if (olderMessages.isEmpty()) return state
+        val chatItems: MutableList<ChatItem> = mutableListOf()
+
+        // Newest to oldest like mapChatHistory, so operator chat-head grouping continues from the
+        // oldest item already shown. An older page is never "latest", so response cards stay inert.
+        for (index in olderMessages.indices.reversed()) {
+            val rawMessage = olderMessages[index]
+            if (state.isNew(rawMessage.chatMessage.id)) {
+                appendHistoryChatMessageUseCase(chatItems, rawMessage, false)
+            }
+        }
+
+        chatItems.reverse()
+        state.chatItems.addAll(0, chatItems)
+
+        return state
     }
 
     internal data class State(
@@ -497,7 +602,9 @@ internal class ChatManager(
         var lastMessageWithVisibleOperatorImage: OperatorChatItem? = null,
         var operatorStatusItem: OperatorStatusItem? = null,
         var mediaUpgradeTimerItem: MediaUpgradeStartedTimerItem? = null,
-        var addedMessagesCount: Int = 0
+        var addedMessagesCount: Int = 0,
+        /** Key of the page before the oldest loaded history; lives and dies with this State. */
+        var olderPage: ChatHistory.OlderPage? = null
     ) {
         val immutableChatItems: List<ChatItem> get() = chatItems.toList()
 
@@ -520,7 +627,7 @@ internal class ChatManager(
         data class OperatorJoined(val operatorFormattedName: String, val operatorImageUrl: String?) : Action
         data class ResponseCardClicked(val responseCard: OperatorMessageItem.ResponseCard) : Action
         data class OnMediaUpgradeStarted(val isVideo: Boolean) : Action
-        data class OnMediaUpgradeTimerUpdated(val formattedValue: String) : Action
+        data class OnMediaUpgradeTimerUpdated(val formattedValue: String, val isVideo: Boolean) : Action
         data object OnMediaUpgradeToVideo : Action
         data object OnMediaUpgradeCanceled : Action
         data class CustomCardClicked(val customCard: CustomCardChatItem, val attachment: SingleChoiceAttachment) : Action

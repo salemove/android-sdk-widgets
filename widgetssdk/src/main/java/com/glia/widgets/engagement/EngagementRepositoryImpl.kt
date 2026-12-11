@@ -1,7 +1,6 @@
 package com.glia.widgets.engagement
 
 import android.annotation.SuppressLint
-import android.content.Intent
 import com.glia.androidsdk.Engagement
 import com.glia.androidsdk.EngagementRequest
 import com.glia.androidsdk.EngagementRequest.Outcome
@@ -26,6 +25,9 @@ import com.glia.androidsdk.queuing.QueueTicket
 import com.glia.widgets.di.GliaCore
 import com.glia.widgets.helper.Data
 import com.glia.widgets.helper.Logger
+import com.glia.widgets.helper.hasConnectedAudio
+import com.glia.widgets.helper.hasMedia
+import com.glia.widgets.helper.hasVideo
 import com.glia.widgets.helper.isAudioOrVideo
 import com.glia.widgets.helper.isCallVisualizer
 import com.glia.widgets.helper.isQueueUnavailable
@@ -48,7 +50,8 @@ internal class EngagementRepositoryImpl(
     private val core: GliaCore,
     private val operatorRepository: GliaOperatorRepository,
     private val queueRepository: QueueRepository,
-    private val configurationManager: ConfigurationManager
+    private val configurationManager: ConfigurationManager,
+    private val elapsedRealtimeMs: () -> Long
 ) : EngagementRepository {
     private val engagementRequestCallback = Consumer<IncomingEngagementRequest>(::handleIncomingEngagementRequest)
     private val engagementOutcomeCallback = Consumer<Outcome>(::handleEngagementOutcome)
@@ -103,6 +106,9 @@ internal class EngagementRepositoryImpl(
     private val _operatorMediaState: BehaviorProcessor<Data<MediaState>> = BehaviorProcessor.createDefault(Data.Empty)
     override val operatorMediaState: Flowable<Data<MediaState>> = _operatorMediaState
     override val operatorCurrentMediaState: MediaState? get() = _operatorMediaState.value?.let { it as? Data.Value }?.result
+
+    private val _callConnectedAtMs: BehaviorProcessor<Data<Long>> = BehaviorProcessor.createDefault(Data.Empty)
+    override val callConnectedAtMs: Flowable<Data<Long>> = _callConnectedAtMs.distinctUntilChanged()
 
     private val _visitorCameraState: BehaviorProcessor<VisitorCamera> = BehaviorProcessor.create()
     override val visitorCameraState: Flowable<VisitorCamera>
@@ -162,16 +168,27 @@ internal class EngagementRepositoryImpl(
     override fun reset() {
         _isSecureMessagingRequested = false
 
-        if (currentState?.isQueueing == true) {
-            cancelQueuing()
-        } else {
-            ensureNotScTransferredEngagement(::clearState)
+        when (currentState) {
+            is State.Queuing -> dropQueueTicketLocally()
+            is State.PreQueuing -> cancelQueuing()
+            else -> ensureNotScTransferredEngagement(::clearState)
         }
+    }
+
+    /**
+     * Core cancels the ticket as the outgoing visitor when the visitor session is cleared. A cancel
+     * sent from here would be signed with whichever visitor is current when it runs, possibly the new one.
+     */
+    private fun dropQueueTicketLocally() {
+        Logger.i(TAG, "Queue ticket dropped locally, Core cancels it")
+        _engagementState.onNext(State.QueueingCanceled)
+        _engagementState.onNext(State.NoEngagement)
     }
 
     private fun resetState(retainSecureMessagingState: Boolean = false) {
         _isSecureMessagingRequested = retainSecureMessagingState
         _operatorMediaState.onNext(Data.Empty)
+        _callConnectedAtMs.onNext(Data.Empty)
         _visitorMediaState.onNext(Data.Empty)
         _currentOperator.onNext(Data.Empty)
         _onHoldState.onNext(false)
@@ -244,10 +261,10 @@ internal class EngagementRepositoryImpl(
         Logger.i(TAG, "Start queueing for media engagement")
 
         queueIngDisposable.add(
-            queueRepository.relevantQueueIds.subscribe { ids ->
-                if (ids.isNotEmpty()) {
+            queueRepository.relevantQueueId.subscribe({ queueId ->
+                if (queueId.isPresent) {
                     core.queueForEngagement(
-                        queueIds = ids,
+                        queueId = queueId.get(),
                         mediaType = mediaType,
                         visitorContextAssetId = configurationManager.visitorContextAssetId,
                         engagementOptions = null,
@@ -258,7 +275,10 @@ internal class EngagementRepositoryImpl(
                 } else {
                     handleQueueingResponse(GliaException("relevant queues are empty", GliaException.Cause.INVALID_INPUT))
                 }
-            }
+            }, { error ->
+                Logger.e(TAG, "Failed to resolve the queue for queueing", error)
+                handleQueueingResponse(GliaException("failed to resolve the relevant queue", GliaException.Cause.INTERNAL_ERROR))
+            })
         )
     }
 
@@ -378,9 +398,22 @@ internal class EngagementRepositoryImpl(
 
     private fun trackQueueTicketUpdates(ticket: QueueTicket) {
         core.subscribeToQueueTicketUpdates(ticket.id) { queueTicket, _ ->
-            if (queueTicket?.state == QueueTicket.State.UNSTAFFED) {
-                _engagementState.onNext(State.QueueUnstaffed)
-                _engagementState.onNext(State.NoEngagement)
+            // A late update for a cancelled, already failed or older ticket must not show a second dialog
+            if ((currentState as? State.Queuing)?.queueTicketId != ticket.id) return@subscribeToQueueTicketUpdates
+
+            when (queueTicket?.state) {
+                QueueTicket.State.UNSTAFFED, QueueTicket.State.FULL -> {
+                    _engagementState.onNext(State.QueueUnstaffed)
+                    _engagementState.onNext(State.NoEngagement)
+                }
+
+                QueueTicket.State.FAILED -> {
+                    _engagementState.onNext(State.UnexpectedErrorHappened)
+                    _engagementState.onNext(State.NoEngagement)
+                }
+
+                // FINISHED hands over to the engagement event. CANCELED is a visitor cancel or an "already queued" rejection.
+                else -> Unit
             }
         }
     }
@@ -574,7 +607,16 @@ internal class EngagementRepositoryImpl(
         _mediaUpgradeOffer.onNext(mediaUpgradeOffer)
     }
 
+    // An audio with status DISCONNECTED stays present: Core is rejoining the call, so the call service and the timer
+    // must keep it. Android does not let the service start again from the background.
     private fun handleOperatorMediaStateUpdate(operatorMediaState: OperatorMediaState) {
+        when {
+            !operatorMediaState.hasMedia -> _callConnectedAtMs.onNext(Data.Empty)
+            // An upgrade from audio to video or a rejoin is the same call, so it keeps the first connect time.
+            _callConnectedAtMs.value?.hasValue == true -> Unit
+            // A first join that failed sends a DISCONNECTED audio that never played, so it does not start the timer.
+            operatorMediaState.hasVideo || operatorMediaState.hasConnectedAudio -> _callConnectedAtMs.onNext(Data.Value(elapsedRealtimeMs()))
+        }
         _operatorMediaState.onNext(Data.Value(operatorMediaState))
     }
 
@@ -636,10 +678,6 @@ internal class EngagementRepositoryImpl(
     //--Chat--
     private fun handleOperatorTypingStatus(operatorTypingStatus: OperatorTypingStatus) {
         _operatorTypingStatus.onNext(operatorTypingStatus.isTyping)
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, intent: Intent?) {
-        currentEngagement?.onActivityResult(requestCode, resultCode, intent)
     }
 
     override fun updateIsSecureMessagingRequested(isSecureMessagingRequested: Boolean) {

@@ -7,7 +7,6 @@ import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import com.glia.widgets.GliaWidgetsConfig
 import com.glia.widgets.Region
-import com.glia.widgets.toRegion
 
 /**
  * Helper class to obtain Glia Config params from deep-link or preferences.
@@ -102,7 +101,7 @@ object ExampleAppConfigManager {
         val siteRegion = region ?: preferences.requireString(
             context.getString(R.string.pref_environment),
             context.getString(R.string.glia_region)
-        ).toRegion()
+        ).let(::regionFromSetting)
 
         val siteId = preferences.requireString(
             context.getString(R.string.pref_site_id),
@@ -141,4 +140,10 @@ object ExampleAppConfigManager {
     }
 
     private fun SharedPreferences.requireString(key: String, defaultValue: String): String = getString(key, defaultValue)!!
+
+    private fun regionFromSetting(value: String): Region = when (value.lowercase()) {
+        "us" -> Region.US
+        "eu" -> Region.EU
+        else -> Region.Custom(value)
+    }
 }

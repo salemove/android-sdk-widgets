@@ -46,6 +46,7 @@ import com.glia.widgets.engagement.EndAction
 import com.glia.widgets.engagement.EngagementUpdateState
 import com.glia.widgets.engagement.State
 import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCase
+import com.glia.widgets.engagement.domain.CallDurationUseCase
 import com.glia.widgets.engagement.domain.EndEngagementUseCase
 import com.glia.widgets.engagement.domain.EngagementStateUseCase
 import com.glia.widgets.engagement.domain.EnqueueForEngagementUseCase
@@ -57,14 +58,14 @@ import com.glia.widgets.engagement.domain.ReleaseResourcesUseCase
 import com.glia.widgets.entrywidget.EntryWidgetContract
 import com.glia.widgets.filepreview.domain.usecase.DownloadFileUseCase
 import com.glia.widgets.filepreview.domain.usecase.IsFileReadyForPreviewUseCase
+import com.glia.widgets.helper.Data
 import com.glia.widgets.helper.DeviceMonitor
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.NetworkState
 import com.glia.widgets.helper.TAG
-import com.glia.widgets.helper.TimeCounter
-import com.glia.widgets.helper.TimeCounter.FormattedTimerStatusListener
 import com.glia.widgets.helper.exists
 import com.glia.widgets.helper.formattedName
+import com.glia.widgets.helper.hasConnectedAudio
 import com.glia.widgets.helper.imageUrl
 import com.glia.widgets.internal.dialog.DialogContract
 import com.glia.widgets.internal.dialog.domain.ConfirmationDialogLinksUseCase
@@ -80,12 +81,12 @@ import com.glia.widgets.internal.fileupload.domain.GetFileAttachmentsUseCase
 import com.glia.widgets.internal.fileupload.domain.RemoveFileAttachmentUseCase
 import com.glia.widgets.internal.fileupload.domain.SupportedUploadFileTypesUseCase
 import com.glia.widgets.internal.fileupload.model.LocalAttachment
-import com.glia.widgets.internal.notification.domain.CallNotificationUseCase
 import com.glia.widgets.internal.permissions.domain.RequestNotificationPermissionIfPushNotificationsSetUpUseCase
 import com.glia.widgets.internal.permissions.domain.WithCameraPermissionUseCase
 import com.glia.widgets.internal.permissions.domain.WithReadWritePermissionsUseCase
 import com.glia.widgets.internal.secureconversations.domain.HasOngoingSecureConversationUseCase
 import com.glia.widgets.internal.secureconversations.domain.IsMessagingAvailableUseCase
+import com.glia.widgets.internal.secureconversations.domain.IsSecureConversationFileUploadAvailableUseCase
 import com.glia.widgets.internal.secureconversations.domain.ManageSecureMessagingStatusUseCase
 import com.glia.widgets.internal.secureconversations.domain.SecureConversationTopBannerVisibilityUseCase
 import com.glia.widgets.internal.secureconversations.domain.SetLeaveSecureConversationDialogVisibleUseCase
@@ -99,11 +100,9 @@ import io.reactivex.rxjava3.functions.Consumer
 import io.reactivex.rxjava3.schedulers.Schedulers
 
 internal class ChatController(
-    private val callTimer: TimeCounter,
     private val minimizeHandler: MinimizeHandler,
     private val dialogController: DialogContract.Controller,
     private val messagesNotSeenHandler: MessagesNotSeenHandler,
-    private val callNotificationUseCase: CallNotificationUseCase,
     private val onOperatorTypingUseCase: OperatorTypingUseCase,
     private val sendMessagePreviewUseCase: GliaSendMessagePreviewUseCase,
     private val sendMessageUseCase: GliaSendMessageUseCase,
@@ -130,6 +129,7 @@ internal class ChatController(
     private val chatManager: ChatManager,
     private val engagementStateUseCase: EngagementStateUseCase,
     private val operatorMediaUseCase: OperatorMediaUseCase,
+    private val callDurationUseCase: CallDurationUseCase,
     private val acceptMediaUpgradeOfferUseCase: AcceptMediaUpgradeOfferUseCase,
     private val isQueueingOrLiveEngagementUseCase: IsQueueingOrLiveEngagementUseCase,
     private val enqueueForEngagementUseCase: EnqueueForEngagementUseCase,
@@ -143,6 +143,7 @@ internal class ChatController(
     private val releaseResourcesUseCase: ReleaseResourcesUseCase,
     private val getUrlFromLinkUseCase: GetUrlFromLinkUseCase,
     private val isMessagingAvailableUseCase: IsMessagingAvailableUseCase,
+    private val isSecureConversationFileUploadAvailableUseCase: IsSecureConversationFileUploadAvailableUseCase,
     private val shouldShowTopBannerUseCase: SecureConversationTopBannerVisibilityUseCase,
     private val setLeaveSecureConversationDialogVisibleUseCase: SetLeaveSecureConversationDialogVisibleUseCase,
     private val setChatScreenOpenUseCase: SetChatScreenOpenUseCase,
@@ -151,7 +152,6 @@ internal class ChatController(
 ) : ChatContract.Controller {
     private var backClickedListener: ChatView.OnBackClickedListener? = null
     private var view: ChatContract.View? = null
-    private var timerStatusListener: FormattedTimerStatusListener? = null
 
     private val disposable = CompositeDisposable()
     private val mediaUpgradeDisposable = CompositeDisposable()
@@ -209,9 +209,13 @@ internal class ChatController(
         }
     }
 
-    private val attachmentButtonState: Observable<Pair<Boolean, Boolean>>
-        get() = Observable.combineLatest(fileUploadLimitNotExceededObservableUseCase(), isMessagingAvailableUseCase().toObservable(), ::Pair)
-            .observeOn(AndroidSchedulers.mainThread())
+    private val attachmentButtonState: Observable<Triple<Boolean, Boolean, Boolean>>
+        get() = Observable.combineLatest(
+            fileUploadLimitNotExceededObservableUseCase(),
+            isMessagingAvailableUseCase().toObservable(),
+            isSecureConversationFileUploadAvailableUseCase().toObservable(),
+            ::Triple
+        ).observeOn(AndroidSchedulers.mainThread())
 
     @Volatile
     private var chatState: ChatState
@@ -286,7 +290,24 @@ internal class ChatController(
             engagementStateUseCase().subscribe(::onEngagementStateChanged),
             operatorMediaUseCase().subscribe(::onNewOperatorMediaState),
             onOperatorTypingUseCase().subscribe(::onOperatorTyping),
+            callDurationUseCase()
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(::onCallDuration) { Logger.d(TAG, "Call duration failed") },
         )
+    }
+
+    // Updates the call item in the chat, and removes it when the call ends.
+    private fun onCallDuration(duration: Data<String>) {
+        if (!chatState.isMediaUpgradeStarted) return
+        when (duration) {
+            is Data.Value -> chatManager.onChatAction(
+                ChatManager.Action.OnMediaUpgradeTimerUpdated(duration.result, chatState.isMediaUpgradeVide == true)
+            )
+            Data.Empty -> {
+                emitViewState { chatState.upgradeMedia(null) }
+                chatManager.onChatAction(ChatManager.Action.OnMediaUpgradeCanceled)
+            }
+        }
     }
 
     private fun ensureSecureMessagingAvailable() {
@@ -304,9 +325,9 @@ internal class ChatController(
     }
 
     private fun trackAttachmentButtonState() {
-        attachmentButtonState.subscribe { (limitNotExceeded, isMessagingAvailable) ->
+        attachmentButtonState.subscribe { (limitNotExceeded, isMessagingAvailable, isFileUploadAvailable) ->
             val isEnabled = when {
-                manageSecureMessagingStatusUseCase.shouldBehaveAsSecureMessaging -> isMessagingAvailable && limitNotExceeded
+                manageSecureMessagingStatusUseCase.shouldBehaveAsSecureMessaging -> isMessagingAvailable && isFileUploadAvailable && limitNotExceeded
                 else -> limitNotExceeded && isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement
             }
             emitViewState { chatState.setIsAttachmentButtonEnabled(isEnabled) }
@@ -316,10 +337,6 @@ internal class ChatController(
     private fun prepareChatComponents() {
         disposable.add(addFileAttachmentsObserverUseCase().subscribe(fileAttachmentCallback))
         minimizeHandler.addListener { minimizeView() }
-        timerStatusListener?.also { callTimer.removeFormattedValueListener(it) }
-        val newTimerListener = createNewTimerCallback()
-        callTimer.addFormattedValueListener(newTimerListener)
-        timerStatusListener = newTimerListener
     }
 
     override fun onEngagementConfirmationDialogRequested() {
@@ -373,8 +390,6 @@ internal class ChatController(
         backClickedListener = null
         if (!retain) {
             disposable.clear()
-            timerStatusListener = null
-            callTimer.clear()
             minimizeHandler.clear()
             chatManager.reset()
         }
@@ -382,6 +397,12 @@ internal class ChatController(
 
     override fun onDestroy() {
         throw RuntimeException("no op")
+    }
+
+    override fun closeView() {
+        // Keep the view here, because onDestroy may drop it before the main thread runs this.
+        val view: ChatContract.View = synchronized(this) { view } ?: return
+        AndroidSchedulers.mainThread().scheduleDirect { view.destroyView() }
     }
 
     override fun onPause() {
@@ -748,36 +769,10 @@ internal class ChatController(
         emitViewState { chatState.copy(gvaQuickReplies = options) }
     }
 
-    private fun startTimer() {
-        Logger.d(TAG, "startTimer")
-        callTimer.startNew(Constants.CALL_TIMER_DELAY, Constants.CALL_TIMER_INTERVAL_VALUE)
-    }
-
     private fun upgradeMediaItemToVideo() {
         Logger.d(TAG, "upgradeMediaItem")
         emitViewState { chatState.upgradeMedia(true) }
         chatManager.onChatAction(ChatManager.Action.OnMediaUpgradeToVideo)
-    }
-
-    private fun createNewTimerCallback(): FormattedTimerStatusListener {
-        return object : FormattedTimerStatusListener {
-            override fun onNewFormattedTimerValue(formattedValue: String) {
-                if (chatState.isMediaUpgradeStarted) {
-                    chatManager.onChatAction(
-                        ChatManager.Action.OnMediaUpgradeTimerUpdated(
-                            formattedValue
-                        )
-                    )
-                }
-            }
-
-            override fun onFormattedTimerCancelled() {
-                if (chatState.isMediaUpgradeStarted) {
-                    emitViewState { chatState.upgradeMedia(null) }
-                    chatManager.onChatAction(ChatManager.Action.OnMediaUpgradeCanceled)
-                }
-            }
-        }
     }
 
     override fun singleChoiceOptionClicked(item: OperatorMessageItem.ResponseCard, selectedOption: SingleChoiceOption) {
@@ -812,6 +807,23 @@ internal class ChatController(
             Logger.d(TAG, "onRecyclerviewPositionChanged, isBottom = false")
             emitViewState { chatState.isInBottomChanged(false) }
         }
+    }
+
+    override fun onLoadOlderHistoryRequested() {
+        if (chatState.isLoadingOlderHistory || !chatState.canLoadOlderHistory) return
+        Logger.d(TAG, "onLoadOlderHistoryRequested")
+        emitViewState { chatState.loadingOlderHistory() }
+        chatManager.loadOlderHistory()
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe(
+                { hasMore -> emitViewState { chatState.olderHistoryAvailabilityChanged(hasMore) } },
+                { error ->
+                    Logger.w(TAG, "Older chat history load failed", mapOf("details" to error.javaClass.simpleName))
+                    // The key stays in ChatManager's state on failure, so the next pull retries the same page.
+                    emitViewState { chatState.olderHistoryAvailabilityChanged(chatManager.hasOlderHistory()) }
+                }
+            )
+            .also(disposable::add)
     }
 
     override fun newMessagesIndicatorClicked() {
@@ -866,6 +878,12 @@ internal class ChatController(
             else -> emitViewState { chatState.liveChatHistoryLoaded() }
         }
 
+        // Only a WCC fetch by an authenticated visitor leaves an older page behind, so this stays
+        // false for legacy engagements and unauthenticated visitors. reloadHistoryIfNeeded() is not
+        // re-evaluated here: it only runs when the first load was skipped, i.e. for an
+        // unauthenticated visitor, who can never page.
+        emitViewState { chatState.olderHistoryAvailabilityChanged(chatManager.hasOlderHistory()) }
+
         prepareChatComponents()
     }
 
@@ -879,17 +897,12 @@ internal class ChatController(
             upgradeMediaItemToVideo()
         } else if (!chatState.isMediaUpgradeStarted) {
             addMediaUpgradeItemToChatItems(operatorMediaState)
-            if (chatState.isOperatorOnline && !callTimer.isRunning && timerStatusListener != null) {
-                startTimer()
-            }
         }
-
-        callNotificationUseCase(operatorMedia = operatorMediaState)
     }
 
     private fun addMediaUpgradeItemToChatItems(operatorMediaState: MediaState) {
         val isVideo = when {
-            operatorMediaState.video == null && operatorMediaState.audio != null -> false
+            operatorMediaState.video == null && operatorMediaState.hasConnectedAudio -> false
             operatorMediaState.video != null -> true
             else -> null
         } ?: return

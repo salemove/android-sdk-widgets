@@ -1,5 +1,3 @@
-@file:JvmName("Regions")
-
 package com.glia.widgets
 
 import androidx.core.net.toUri
@@ -17,13 +15,6 @@ sealed interface Region {
      * European region.
      */
     data object EU : Region
-
-    // -- Internal use only
-
-    /**
-     * Beta region for testing purposes.
-     */
-    data object Beta : Region
 
     /**
      * Custom region that can accept a domain.
@@ -46,27 +37,3 @@ sealed interface Region {
 
     }
 }
-
-/**
- * Converts a [String] to a [Region].
- *
- * Supported values are:
- * - "us" for [Region.US]
- * - "eu" for [Region.EU]
- * - "beta" for [Region.Beta]
- * - any other value will be treated as a custom domain for [Region.Custom]
- */
-@JvmName("fromString")
-fun String.toRegion(): Region = when (this.lowercase()) {
-    GliaWidgetsConfig.Regions.US -> Region.US
-    GliaWidgetsConfig.Regions.EU -> Region.EU
-    GliaWidgetsConfig.Regions.BETA -> Region.Beta
-    else -> Region.Custom(this)
-}
-
-/**
- * This property is created to fill the gap while migrating from string-based regions to sealed interface [Region].
- * Marked as deprecated to prevent usage in new code.
- */
-@Deprecated("Use Regions object instead")
-private val GliaWidgetsConfig.Regions.BETA: String get() = "beta"

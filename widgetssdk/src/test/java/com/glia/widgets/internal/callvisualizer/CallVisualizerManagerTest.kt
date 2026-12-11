@@ -10,18 +10,17 @@ import com.glia.widgets.view.VisitorCodeView
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import io.reactivex.rxjava3.processors.PublishProcessor
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import com.glia.widgets.engagement.State as EngagementState
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 internal class CallVisualizerManagerTest {
 
     private lateinit var buildVisitorCodeUseCase: VisitorCodeViewBuilderUseCase
     private lateinit var callVisualizerController: CallVisualizerContract.Controller
-    private lateinit var engagementStartProcessor: PublishProcessor<EngagementState>
-    private lateinit var engagementEndProcessor: PublishProcessor<EngagementState>
 
     private lateinit var callVisualizerManager: CallVisualizerManager
 
@@ -31,11 +30,6 @@ internal class CallVisualizerManagerTest {
 
         buildVisitorCodeUseCase = mockk()
         callVisualizerController = mockk(relaxUnitFun = true)
-        engagementStartProcessor = PublishProcessor.create()
-        engagementEndProcessor = PublishProcessor.create()
-
-        every { callVisualizerController.engagementStartFlow } returns engagementStartProcessor
-        every { callVisualizerController.engagementEndFlow } returns engagementEndProcessor
 
         callVisualizerManager = CallVisualizerManager(buildVisitorCodeUseCase, callVisualizerController)
     }
@@ -75,25 +69,5 @@ internal class CallVisualizerManagerTest {
         callVisualizerManager.addVisitorContext("asset-id")
 
         verify { callVisualizerController.saveVisitorContextAssetId("asset-id") }
-    }
-
-    @Test
-    fun `onEngagementStart runnable is invoked when engagementStartFlow emits`() {
-        var invoked = false
-
-        callVisualizerManager.onEngagementStart(Runnable { invoked = true })
-        engagementStartProcessor.onNext(mockk())
-
-        assert(invoked)
-    }
-
-    @Test
-    fun `onEngagementEnd runnable is invoked when engagementEndFlow emits`() {
-        var invoked = false
-
-        callVisualizerManager.onEngagementEnd(Runnable { invoked = true })
-        engagementEndProcessor.onNext(mockk())
-
-        assert(invoked)
     }
 }

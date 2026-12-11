@@ -22,6 +22,9 @@ interface Authentication {
     /**
      * Authenticates the visitor.
      *
+     * Fails when the visitor is already authenticated, also after its JWT expired. Use [refresh] to
+     * renew the token. To authenticate another visitor, wait for [deauthenticate] to complete first.
+     *
      * @param jwtToken                JWT token (Direct ID token) for visitor authentication.
      * @param externalAccessToken     An access token that can be used to make authenticated requests
      * to other systems on behalf of the authenticated visitor.
@@ -32,6 +35,7 @@ interface Authentication {
      * <br></br> [GliaWidgetsException.Cause.NETWORK_TIMEOUT] - when request times out due to connection issues
      * <br></br> [GliaWidgetsException.Cause.INTERNAL_ERROR] - when internal error occurs
      * <br></br> [GliaWidgetsException.Cause.AUTHENTICATION_ERROR] - when authentication fails
+     * <br></br> [GliaWidgetsException.Cause.INVALID_INPUT] - when the visitor is already authenticated
      */
     fun authenticate(
         jwtToken: String,
@@ -97,6 +101,27 @@ interface Authentication {
         onComplete: OnComplete,
         onError: OnError
     )
+
+    /**
+     * Sets the listener called when the backend refuses the JWT the visitor is authenticated with,
+     * which happens once it expired. The visitor stays authenticated and keeps its engagement, but its
+     * requests fail until [refresh] succeeds with a new JWT.
+     *
+     * Called once per expired JWT, on the main thread.
+     *
+     * @param listener the listener, or null to remove the current one.
+     */
+    fun setTokenExpiredListener(listener: TokenExpiredListener?)
+
+    /**
+     * See [setTokenExpiredListener].
+     */
+    fun interface TokenExpiredListener {
+        /**
+         * Called when the JWT the visitor is authenticated with expired. Call [refresh] with a new JWT.
+         */
+        fun onTokenExpired()
+    }
 
     /**
      * Behavior for authentication and de-authentication.

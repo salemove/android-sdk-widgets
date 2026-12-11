@@ -1,5 +1,7 @@
 package com.glia.widgets.di;
 
+import android.os.SystemClock;
+
 import com.glia.widgets.chat.data.ChatScreenRepository;
 import com.glia.widgets.chat.data.ChatScreenRepositoryImpl;
 import com.glia.widgets.chat.data.GliaChatRepository;
@@ -137,7 +139,8 @@ public class RepositoryFactory {
                 gliaCore,
                 getOperatorRepository(),
                 getQueueRepository(),
-                configurationManager
+                configurationManager,
+                SystemClock::elapsedRealtime
             );
         }
         return engagementRepository;

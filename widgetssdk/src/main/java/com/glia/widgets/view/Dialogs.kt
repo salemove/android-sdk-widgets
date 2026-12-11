@@ -6,6 +6,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
+import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AlertDialog
 import com.glia.androidsdk.comms.MediaUpgradeOffer
 import com.glia.telemetry_lib.EventAttribute
@@ -473,7 +474,9 @@ internal object Dialogs {
         }
     }
 
-    private fun logDialogDismissed(dialogName: String, mediaUpgradeOffer: MediaUpgradeOffer? = null): (DialogInterface) -> Unit = {
+    // Android can pass a null dialog to a dismiss listener if the dialog was garbage-collected first.
+    @VisibleForTesting
+    internal fun logDialogDismissed(dialogName: String, mediaUpgradeOffer: MediaUpgradeOffer? = null): (DialogInterface?) -> Unit = {
         GliaLogger.i(LogEvents.DIALOG_CLOSED) {
             put(EventAttribute.DialogName, dialogName)
             mediaUpgradeOffer?.run {

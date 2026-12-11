@@ -3,7 +3,6 @@ package com.glia.integratorcompat;
 import android.app.Activity;
 import android.os.Bundle;
 
-import com.glia.widgets.AuthorizationMethod;
 import com.glia.widgets.GliaWidgets;
 import com.glia.widgets.GliaWidgetsConfig;
 import com.glia.widgets.Region;
@@ -15,7 +14,6 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         GliaWidgetsConfig config = new GliaWidgetsConfig.Builder()
-            .setAuthorizationMethod(new AuthorizationMethod.UserApiKey("api-key-id", "api-key-secret"))
             .setSiteId("site-id")
             .setRegion(Region.US.INSTANCE)
             .setContext(getApplicationContext())

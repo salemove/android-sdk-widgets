@@ -118,5 +118,5 @@ jobs:
     with:
       type: patch
     secrets:
-      PR_BOT_APP_ID: ${{ secrets.PR_BOT_APP_ID }}
-      PR_BOT_PRIVATE_KEY: ${{ secrets.PR_BOT_PRIVATE_KEY }}
+      MOBILE_PR_BOT_APP_ID: ${{ secrets.MOBILE_PR_BOT_APP_ID }}
+      MOBILE_PR_BOT_PRIVATE_KEY: ${{ secrets.MOBILE_PR_BOT_PRIVATE_KEY }}

@@ -35,15 +35,15 @@ app/                    # Demo app
 - All SDK dependencies through `Dependencies.*`
 - Lazy initialization with `by lazy`
 
-**Unified Theme System**: Remote JSON config via `GliaWidgetsConfig.setUiJsonRemoteConfig()`
-- Location: `view/unifiedui/`
-- All UI styling flows through this system
-- Legacy `UiTheme.kt` is deprecated
+**Theming**: two layers, applied in this order
+- `GliaTheme` style: integrators override `glia*` attributes. Layouts use `?attr/glia*`, code reads them with the `gliaAttr*` helpers in `helper/GliaThemeOverlays.kt`
+- Unified theme: remote JSON via `GliaWidgetsConfig.setUiJsonRemoteConfig()`, in `view/unifiedui/`, applied last
 
 **Reactive**: RxJava 3 with RxAndroid
 - `io.reactivex.rxjava3.*` namespace
 - Always dispose subscriptions in lifecycle methods
 - Always provide error handlers in `.subscribe()`
+- One exception: `ChatBubbleController` publishes a `StateFlow` for the bubble hosts. Keep coroutines inside the bubble
 
 ## Interaction Vocabulary
 
@@ -83,6 +83,7 @@ Engagement kinds, phases and states follow the core vocabulary: android-sdk `.cl
 - **NEVER block main thread** - Use RxJava schedulers
 - **ALWAYS implement Controller cleanup** - Dispose subscriptions when Controller detaches from view
 - Document all `public` APIs with KDoc
+- KDoc `[links]` must resolve — Dokka (`./gradlew dokkaGeneratePublicationHtml`) fails CI on any warning; use backticks, not `[links]`, for generated classes (`R.*`, `BuildConfig`) and nested platform classes (e.g. `Resources.Theme`)
 
 ## Kotlin Style
 - **Explicit return types**: All functions must explicitly declare return types

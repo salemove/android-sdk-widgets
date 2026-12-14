@@ -1,7 +1,6 @@
 package com.glia.widgets.webbrowser
 
 import android.content.Context
-import android.content.res.TypedArray
 import android.net.Uri
 import android.os.Build
 import android.util.AttributeSet
@@ -9,29 +8,24 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
-import androidx.core.content.withStyledAttributes
 import com.glia.widgets.R
 import com.glia.widgets.databinding.WebBrowserViewBinding
 import com.glia.widgets.di.Dependencies
 import com.glia.widgets.helper.SimpleWindowInsetsAndAnimationHandler
-import com.glia.widgets.helper.Utils
 import com.glia.widgets.helper.layoutInflater
 import com.glia.widgets.locale.LocaleString
 import com.glia.widgets.view.header.AppBarView
 import com.glia.widgets.view.unifiedui.theme.UnifiedTheme
 import com.glia.widgets.view.unifiedui.theme.base.HeaderTheme
-import com.google.android.material.theme.overlay.MaterialThemeOverlay
 
-internal class WebBrowserView(
+internal class WebBrowserView @JvmOverloads constructor(
     context: Context,
-    attrs: AttributeSet?,
-    defStyleAttr: Int,
-    defStyleRes: Int
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
 ) : LinearLayout(
-    MaterialThemeOverlay.wrap(context, attrs, defStyleAttr, defStyleRes),
+    context,
     attrs,
-    defStyleAttr,
-    defStyleRes
+    defStyleAttr
 ) {
 
     private val unifiedTheme: UnifiedTheme? by lazy { Dependencies.gliaThemeManager.theme }
@@ -47,18 +41,9 @@ internal class WebBrowserView(
     init {
         isSaveEnabled = true
         orientation = VERTICAL
-        readTypedArray(attrs, defStyleAttr, defStyleRes)
-
         setupViewAppearance()
         SimpleWindowInsetsAndAnimationHandler(this, appBar)
     }
-
-    @JvmOverloads
-    constructor(
-        context: Context,
-        attrs: AttributeSet? = null,
-        defStyleAttr: Int = R.attr.gliaChatStyle
-    ) : this(context, attrs, defStyleAttr, R.style.Application_Glia_Chat)
 
     fun setTitle(title: LocaleString?) {
         appBar?.setTitle(title)
@@ -92,16 +77,6 @@ internal class WebBrowserView(
 
     private fun setupAppBarUnifiedTheme(headerTheme: HeaderTheme?) {
         appBar?.applyHeaderTheme(headerTheme)
-    }
-
-    private fun readTypedArray(attrs: AttributeSet?, defStyleAttr: Int, defStyleRes: Int) {
-        context.withStyledAttributes(attrs, R.styleable.GliaView, defStyleAttr, defStyleRes) {
-            setDefaultTheme(this)
-        }
-    }
-
-    private fun setDefaultTheme(typedArray: TypedArray) {
-        binding?.appBarView?.setTheme(Utils.getThemeFromTypedArray(typedArray, this.context))
     }
 
     private fun initCallbacks() {

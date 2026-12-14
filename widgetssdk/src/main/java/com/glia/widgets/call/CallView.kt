@@ -2,7 +2,6 @@ package com.glia.widgets.call
 
 import android.content.Context
 import android.content.res.Configuration
-import android.content.res.TypedArray
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -10,11 +9,11 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.AttrRes
 import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.constraintlayout.widget.ConstraintLayout
-import androidx.core.content.withStyledAttributes
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.transition.TransitionManager
@@ -24,8 +23,6 @@ import com.glia.androidsdk.comms.VideoView
 import com.glia.telemetry_lib.GliaLogger
 import com.glia.telemetry_lib.LogEvents
 import com.glia.widgets.R
-import com.glia.widgets.UiTheme
-import com.glia.widgets.UiTheme.UiThemeBuilder
 import com.glia.widgets.call.CallState.ViewState
 import com.glia.widgets.databinding.CallButtonsLayoutBinding
 import com.glia.widgets.databinding.CallViewBinding
@@ -34,11 +31,10 @@ import com.glia.widgets.engagement.MediaType
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.SimpleWindowInsetsAndAnimationHandler
 import com.glia.widgets.helper.TAG
-import com.glia.widgets.helper.Utils
+import com.glia.widgets.helper.applyGliaThemeFont
 import com.glia.widgets.helper.asActivity
 import com.glia.widgets.helper.getColorCompat
-import com.glia.widgets.helper.getColorStateListCompat
-import com.glia.widgets.helper.getFontCompat
+import com.glia.widgets.helper.gliaAttrResourceId
 import com.glia.widgets.helper.hideKeyboard
 import com.glia.widgets.helper.insetsController
 import com.glia.widgets.helper.requireActivity
@@ -59,7 +55,6 @@ import com.glia.widgets.view.dialog.base.DialogDelegate
 import com.glia.widgets.view.dialog.base.DialogDelegateImpl
 import com.glia.widgets.view.floatingvisitorvideoview.FloatingVisitorVideoContainer
 import com.glia.widgets.view.head.BadgeTextView
-import com.glia.widgets.view.head.ChatHeadContract
 import com.glia.widgets.view.header.AppBarView
 import com.glia.widgets.view.snackbar.SnackBarDelegate
 import com.glia.widgets.view.snackbar.logNoConnectionSnackBarDismissed
@@ -70,20 +65,21 @@ import com.glia.widgets.view.unifiedui.applyColorTheme
 import com.glia.widgets.view.unifiedui.applyTextTheme
 import com.glia.widgets.view.unifiedui.theme.call.CallTheme
 import com.google.android.material.floatingactionbutton.FloatingActionButton
-import com.google.android.material.theme.overlay.MaterialThemeOverlay
 import com.google.android.material.transition.MaterialFade
 import com.google.android.material.transition.SlideDistanceProvider
 import java.util.concurrent.Executor
-import kotlin.properties.Delegates
 
 private const val CONTROLS_ALPHA_SEMI_TRANSPARENT = 0.9f
 private const val CONTROLS_ALPHA = 1f
 
-internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: Int, defStyleRes: Int) : ConstraintLayout(
-    MaterialThemeOverlay.wrap(context, attrs, defStyleAttr, defStyleRes),
+internal class CallView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : ConstraintLayout(
+    context,
     attrs,
-    defStyleAttr,
-    defStyleRes
+    defStyleAttr
 ), CallContract.View, DialogDelegate by DialogDelegateImpl() {
     private val activityLauncher: ActivityLauncher by lazy { Dependencies.activityLauncher }
 
@@ -124,10 +120,7 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     private val floatingVisitorVideoContainer: FloatingVisitorVideoContainer get() = binding.floatingVisitorVideo
     private val poorConnectionView: AppCompatTextView get() = binding.poorConnectionView
 
-    private var theme: UiTheme by Delegates.notNull()
-
     private var callController: CallContract.Controller? = null
-    private var serviceChatHeadController: ChatHeadContract.Controller? = null
     private var dialogCallback: DialogContract.Controller.Callback? = null
     private var dialogController: DialogContract.Controller? = null
 
@@ -142,16 +135,8 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
 
     private var snackBarDelegate: SnackBarDelegate? = null
 
-    @JvmOverloads
-    constructor(
-        context: Context,
-        attrs: AttributeSet? = null,
-        defStyleAttr: Int = R.attr.gliaChatStyle
-    ) : this(context, attrs, defStyleAttr, R.style.Application_Glia_Chat)
-
     init {
         initConfigurations()
-        readTypedArray(attrs, defStyleAttr, defStyleRes)
         setupViewAppearance()
         setupViewActions()
         setupControllers()
@@ -194,14 +179,12 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
         callController?.onResume()
         operatorVideoView?.resumeRendering()
         dialogCallback?.also { dialogController?.addCallback(it) }
-        serviceChatHeadController?.onResume(this)
     }
 
     fun onPause() {
         floatingVisitorVideoContainer.onPause()
         operatorVideoView?.pauseRendering()
         dialogCallback?.also { dialogController?.removeCallback(it) }
-        serviceChatHeadController?.onPause(this)
         callController?.onPause()
     }
 
@@ -234,7 +217,6 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
             }
         }
         dialogController = Dependencies.controllerFactory.dialogController
-        serviceChatHeadController = Dependencies.controllerFactory.chatHeadController
     }
 
     override fun setController(controller: CallContract.Controller) {
@@ -327,8 +309,8 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     private fun onIsSpeakerOnStateChanged(isSpeakerOn: Boolean) {
         setButtonActivated(
             speakerButton,
-            theme.iconCallSpeakerOn,
-            theme.iconCallSpeakerOff,
+            R.attr.gliaIconCallSpeakerOn,
+            R.attr.gliaIconCallSpeakerOff,
             R.string.android_call_turn_speaker_off_button_accessibility,
             R.string.android_call_turn_speaker_on_button_accessibility,
             isSpeakerOn
@@ -339,7 +321,6 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     private fun showExitQueueDialog() = showDialog {
         Dialogs.showExitQueueDialog(
             context = context,
-            uiTheme = theme,
             positiveButtonClickListener = {
                 resetDialogStateAndDismiss()
                 callController?.endEngagementDialogYesClicked()
@@ -352,15 +333,19 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
         )
     }
 
+    /**
+     * The activated/deactivated icons are picked when the state arrives, so they cannot be static
+     * layout values - the attribute is resolved here instead.
+     */
     private fun setButtonActivated(
         floatingActionButton: FloatingActionButton,
-        activatedDrawableRes: Int?,
-        notActivatedDrawableRes: Int?,
+        @AttrRes activatedIconAttr: Int,
+        @AttrRes notActivatedIconAttr: Int,
         @StringRes activatedContentDescription: Int,
         @StringRes notActivatedContentDescription: Int,
         isActivated: Boolean
     ) {
-        val imageRes = if (isActivated) activatedDrawableRes else notActivatedDrawableRes
+        val imageRes = context.gliaAttrResourceId(if (isActivated) activatedIconAttr else notActivatedIconAttr)
         val contentDescription =
             if (isActivated) activatedContentDescription else notActivatedContentDescription
 
@@ -405,33 +390,16 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
         !callState.landscapeLayoutControlsVisible && appBar.isVisible && buttonsLayout.isVisible && buttonsLayoutBackground.isVisible
 
     private fun setupViewAppearance() {
-        setAppBarTheme()
+        appBar.applyHeaderTheme(callTheme?.header)
         // icons
-        operatorStatusView.setTheme(theme)
         operatorStatusView.applyOperatorTheme(callTheme?.connect?.operator)
 
-        theme.iconCallChat?.also(chatButton::setImageResource)
-        theme.iconCallVideoOn?.also(videoButton::setImageResource)
-        theme.iconCallAudioOn?.also(muteButton::setImageResource)
-        theme.iconCallSpeakerOn?.also(speakerButton::setImageResource)
-        theme.iconCallMinimize?.also(minimizeButton::setImageResource)
-        theme.brandPrimaryColor?.let(::getColorStateListCompat)
-            ?.also(chatButtonBadgeView::setBackgroundTintList)
-
         // fonts
-        theme.fontRes?.let(::getFontCompat)?.also {
-            operatorNameView.typeface = it
-            companyNameView.typeface = it
-            msrView.typeface = it
-            callTimerView.typeface = it
-            continueBrowsingView.typeface = it
-            chatButtonLabel.typeface = it
-            videoButtonLabel.typeface = it
-            muteButtonLabel.typeface = it
-            speakerButtonLabel.typeface = it
-            minimizeButtonLabel.typeface = it
-            poorConnectionView.typeface = it
-        }
+        context.applyGliaThemeFont(
+            operatorNameView, companyNameView, msrView, callTimerView, continueBrowsingView,
+            chatButtonLabel, videoButtonLabel, muteButtonLabel, speakerButtonLabel,
+            minimizeButtonLabel, poorConnectionView
+        )
 
         // ButtonBar Buttons
         chatButton.applyBarButtonStatesTheme(callTheme?.buttonBar?.chatButton)
@@ -476,33 +444,9 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
         floatingVisitorVideoContainer.setTheme(callTheme?.visitorVideo)
     }
 
-    private fun setAppBarTheme() {
-        val builder = UiThemeBuilder()
-        builder.setTheme(theme)
-        builder.setSystemNegativeColor(R.color.glia_negative_color)
-        builder.setBaseLightColor(R.color.glia_light_color)
-        builder.setBrandPrimaryColor(R.color.glia_call_view_background_color)
-        builder.setGliaChatHeaderTitleTintColor(android.R.color.white)
-        builder.setGliaChatHeaderHomeButtonTintColor(android.R.color.white)
-        builder.setGliaChatHeaderExitQueueButtonTintColor(android.R.color.white)
-        builder.setFontRes(theme.fontRes)
-        appBar.setTheme(builder.build())
-        appBar.applyHeaderTheme(callTheme?.header)
-    }
-
     private fun initConfigurations() {
         visibility = INVISIBLE
         setBackgroundColor(getColorCompat(R.color.glia_call_view_background_color))
-    }
-
-    private fun readTypedArray(attrs: AttributeSet?, defStyleAttr: Int, defStyleRes: Int) {
-        context.withStyledAttributes(attrs, R.styleable.GliaView, defStyleAttr, defStyleRes) {
-            setDefaultTheme(this)
-        }
-    }
-
-    private fun setDefaultTheme(typedArray: TypedArray) {
-        theme = Utils.getThemeFromTypedArray(typedArray, this.context)
     }
 
     fun setOnBackClickedListener(onBackClicked: OnBackClickedListener) {
@@ -543,7 +487,6 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     private fun showEndEngagementDialog() = showDialog {
         Dialogs.showEndEngagementDialog(
             context = context,
-            uiTheme = theme,
             positiveButtonClickListener = {
                 resetDialogStateAndDismiss()
                 callController?.endEngagementDialogYesClicked()
@@ -556,7 +499,7 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     }
 
     override fun showMissingPermissionsDialog() = showDialog {
-        Dialogs.showMissingPermissionsDialog(context, theme) {
+        Dialogs.showMissingPermissionsDialog(context) {
             resetDialogStateAndDismiss()
             callController?.unexpectedErrorDialogDismissed()
             onEndListener?.onEnd()
@@ -568,7 +511,6 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
             showDialog {
                 Dialogs.showEngagementConfirmationDialog(
                     context = context,
-                    theme = theme,
                     links = links,
                     positiveButtonClickListener = {
                         resetDialogStateAndDismiss()
@@ -589,7 +531,6 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     private fun showOverlayPermissionsDialog() = showDialog {
         Dialogs.showOverlayPermissionsDialog(
             context = context,
-            uiTheme = theme,
             positiveButtonClickListener = {
                 resetDialogStateAndDismiss()
                 callController?.overlayPermissionsDialogDismissed()
@@ -758,8 +699,8 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
             applyViewState(callState.speakerButtonViewState, speakerButton, speakerButtonLabel)
             setButtonActivated(
                 videoButton,
-                theme.iconCallVideoOn,
-                theme.iconCallVideoOff,
+                R.attr.gliaIconCallVideoOn,
+                R.attr.gliaIconCallVideoOff,
                 R.string.android_call_turn_video_off_button_accessibility,
                 R.string.android_call_turn_video_on_button_accessibility,
                 callState.isVideoButtonActivated
@@ -771,8 +712,8 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
             applyViewState(callState.muteButtonViewState, muteButton, muteButtonLabel)
             setButtonActivated(
                 muteButton,
-                theme.iconCallAudioOff, // mute (e.g., mic-off) button activated icon
-                theme.iconCallAudioOn, // mute (e.g., mic-off) button deactivated icon
+                R.attr.gliaIconCallAudioOff, // mute (e.g., mic-off) button activated icon
+                R.attr.gliaIconCallAudioOn, // mute (e.g., mic-off) button deactivated icon
                 R.string.android_call_unmute_button_accessibility,
                 R.string.android_call_mute_button_accessibility,
                 callState.isMuted
@@ -807,7 +748,7 @@ internal class CallView(context: Context, attrs: AttributeSet?, defStyleAttr: In
                 }
                 applyViewState(this, chatButton, chatButtonLabel)
                 // Re-set the drawable to force FAB to refresh icon
-                theme.iconCallChat?.apply(chatButton::setImageResource)
+                context.gliaAttrResourceId(R.attr.gliaIconCallChat)?.also(chatButton::setImageResource)
             }
 
             chatButton.setContentDescription(

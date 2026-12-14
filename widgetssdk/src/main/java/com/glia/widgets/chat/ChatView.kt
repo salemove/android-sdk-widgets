@@ -1,7 +1,6 @@
 package com.glia.widgets.chat
 
 import android.content.Context
-import android.content.res.TypedArray
 import android.net.Uri
 import android.text.Editable
 import android.text.TextWatcher
@@ -15,7 +14,6 @@ import androidx.annotation.VisibleForTesting
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.app.ActivityOptionsCompat
-import androidx.core.content.withStyledAttributes
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -38,7 +36,6 @@ import com.glia.telemetry_lib.ScBannerTypes
 import com.glia.widgets.Constants
 import com.glia.widgets.GliaWidgets
 import com.glia.widgets.R
-import com.glia.widgets.UiTheme
 import com.glia.widgets.chat.adapter.ChatAdapter
 import com.glia.widgets.chat.adapter.ChatAdapter.OnCustomCardResponse
 import com.glia.widgets.chat.adapter.ChatAdapter.OnFileItemClickListener
@@ -58,15 +55,13 @@ import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.SimpleTextWatcher
 import com.glia.widgets.helper.SimpleWindowInsetsAndAnimationHandler
 import com.glia.widgets.helper.TAG
-import com.glia.widgets.helper.Utils
 import com.glia.widgets.helper.addColorFilter
+import com.glia.widgets.helper.applyGliaThemeFont
 import com.glia.widgets.helper.asActivity
 import com.glia.widgets.helper.ensureVisibility
 import com.glia.widgets.helper.fileName
-import com.glia.widgets.helper.getColorCompat
-import com.glia.widgets.helper.getColorStateListCompat
 import com.glia.widgets.helper.getContentUriCompat
-import com.glia.widgets.helper.getFontCompat
+import com.glia.widgets.helper.gliaAttrColor
 import com.glia.widgets.helper.hideKeyboard
 import com.glia.widgets.helper.insetsController
 import com.glia.widgets.helper.layoutInflater
@@ -87,19 +82,15 @@ import com.glia.widgets.view.SingleChoiceCardView.OnOptionClickedListener
 import com.glia.widgets.view.animation.SimpleTransitionListener
 import com.glia.widgets.view.dialog.base.DialogDelegate
 import com.glia.widgets.view.dialog.base.DialogDelegateImpl
-import com.glia.widgets.view.head.ChatHeadContract
 import com.glia.widgets.view.snackbar.SnackBarDelegate
 import com.glia.widgets.view.snackbar.logNoConnectionSnackBarDismissed
 import com.glia.widgets.view.snackbar.logNoConnectionSnackBarShown
 import com.glia.widgets.view.snackbar.makeNoConnectionSnackBar
 import com.glia.widgets.view.unifiedui.applyButtonTheme
 import com.glia.widgets.view.unifiedui.applyColorTheme
-import com.glia.widgets.view.unifiedui.applyHintColor
 import com.glia.widgets.view.unifiedui.applyHintTheme
-import com.glia.widgets.view.unifiedui.applyImageColor
 import com.glia.widgets.view.unifiedui.applyImageColorTheme
 import com.glia.widgets.view.unifiedui.applyLayerTheme
-import com.glia.widgets.view.unifiedui.applyTextColor
 import com.glia.widgets.view.unifiedui.applyTextTheme
 import com.glia.widgets.view.unifiedui.theme.UnifiedTheme
 import com.glia.widgets.view.unifiedui.theme.base.HeaderTheme
@@ -107,12 +98,15 @@ import com.glia.widgets.view.unifiedui.theme.chat.InputTheme
 import com.glia.widgets.view.unifiedui.theme.chat.UnreadIndicatorTheme
 import com.glia.widgets.view.unifiedui.theme.securemessaging.SecureMessagingTheme
 import com.google.android.material.shape.MarkerEdgeTreatment
-import com.google.android.material.theme.overlay.MaterialThemeOverlay
 import java.util.concurrent.Executor
 import kotlin.properties.Delegates
 
-internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: Int, defStyleRes: Int) : ConstraintLayout(
-    MaterialThemeOverlay.wrap(context, attrs, defStyleAttr, defStyleRes), attrs, defStyleAttr, defStyleRes
+internal class ChatView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : ConstraintLayout(
+    context, attrs, defStyleAttr
 ), OnFileItemClickListener, OnImageItemClickListener, ChatContract.View, DialogDelegate by DialogDelegateImpl() {
     private val activityLauncher: ActivityLauncher by lazy { Dependencies.activityLauncher }
 
@@ -120,7 +114,6 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     private var dialogCallback: DialogContract.Controller.Callback? = null
     private var dialogController: DialogContract.Controller? = null
 
-    private var serviceChatHeadController: ChatHeadContract.Controller? = null
 
     private var uploadAttachmentAdapter by Delegates.notNull<UploadAttachmentAdapter>()
     private var adapter by Delegates.notNull<ChatAdapter>()
@@ -128,7 +121,6 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     private var localeProvider = Dependencies.localeProvider
     private var isInBottom = true
     private var isLoadingOlderHistory: Boolean = false
-    private var theme: UiTheme by Delegates.notNull()
 
     private var onTitleUpdatedListener: OnTitleUpdatedListener? = null
     private var onEndListener: OnEndListener? = null
@@ -243,18 +235,11 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     init {
         initConfigurations()
         bindViews()
-        readTypedArray(attrs, defStyleAttr, defStyleRes)
         setupViewAppearance()
         setupViewActions()
         setupControllers()
         SimpleWindowInsetsAndAnimationHandler(this, appBarOrToolBar = binding.appBarView)
     }
-
-    @JvmOverloads
-    constructor(
-        context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = R.attr.gliaChatStyle
-    ) : this(context, attrs, defStyleAttr, R.style.Application_Glia_Chat)
-
 
     fun startChat(intention: Intention) {
         dialogCallback?.also { dialogController?.addCallback(it) }
@@ -352,7 +337,6 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
         setController(Dependencies.controllerFactory.chatController)
         setupDialogCallback()
         dialogController = Dependencies.controllerFactory.dialogController
-        serviceChatHeadController = Dependencies.controllerFactory.chatHeadController
     }
 
     override fun setController(controller: ChatContract.Controller) {
@@ -476,7 +460,6 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
             showDialog {
                 Dialogs.showEngagementConfirmationDialog(
                     context = context,
-                    theme = theme,
                     links = links,
                     positiveButtonClickListener = { onEngagementConfirmationDialogAllowed() },
                     negativeButtonClickListener = { onEngagementConfirmationDialogDismissed() },
@@ -633,16 +616,6 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
         controller = null
     }
 
-    private fun readTypedArray(attrs: AttributeSet?, defStyleAttr: Int, defStyleRes: Int) {
-        context.withStyledAttributes(attrs, R.styleable.GliaView, defStyleAttr, defStyleRes) {
-            setDefaultTheme(this)
-        }
-    }
-
-    private fun setDefaultTheme(typedArray: TypedArray) {
-        theme = Utils.getThemeFromTypedArray(typedArray, this.context)
-    }
-
     private fun initConfigurations() {
         isInvisible = true
     }
@@ -653,14 +626,13 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
 
     private fun setupViewAppearance() {
         adapter = ChatAdapter(
-            theme,
             onRetryClickListener,
             onOptionClickedListener,
             this,
             this,
             onCustomCardResponse,
             onGvaButtonsClickListener,
-            ChatItemHeightManager(theme, layoutInflater, resources),
+            ChatItemHeightManager(layoutInflater, resources),
             GliaWidgets.getCustomCardAdapter(),
             Dependencies.useCaseFactory.createGetImageFileFromCacheUseCase(),
             Dependencies.useCaseFactory.createGetImageFileFromDownloadsUseCase(),
@@ -684,55 +656,26 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
         binding.addAttachmentButton.setLocaleContentDescription(R.string.chat_attach_files)
         binding.addAttachmentQueue.layoutManager = LinearLayoutManager(this.context)
         binding.addAttachmentQueue.adapter = uploadAttachmentAdapter
-        binding.appBarView.setTheme(theme)
         binding.appBarView.setTitle(LocaleString(R.string.engagement_chat_title))
-        // icons
-        theme.iconSendMessage?.also(binding.sendButton::setImageResource)
 
         // new messages indicator shape
         val shapeAppearanceModel = binding.newMessagesIndicatorCard.shapeAppearanceModel.toBuilder()
             .setBottomEdge(MarkerEdgeTreatment(resources.getDimension(R.dimen.glia_chat_new_messages_bottom_edge_radius))).build()
 
         binding.newMessagesIndicatorImage.setShowRippleAnimation(false)
-        binding.newMessagesIndicatorImage.setTheme(theme)
         binding.newMessagesIndicatorCard.shapeAppearanceModel = shapeAppearanceModel
 
-        // global colors
-        theme.brandPrimaryColor
-            ?.also(binding.operatorTypingAnimationView::addColorFilter)
-            ?.let(::getColorStateListCompat)
-            ?.also(binding.newMessagesBadgeView::setBackgroundTintList)
-        theme.brandPrimaryColor?.let(::getColorCompat)?.also { binding.chatSwipeRefreshLayout.setColorSchemeColors(it) }
+        // The typing indicator is a Lottie animation and the refresh spinner has no colour attribute,
+        // so their colour cannot come from the layout.
+        val brandPrimaryColor = context.gliaAttrColor(R.attr.gliaBrandPrimaryColor, R.color.glia_primary_color)
+        binding.operatorTypingAnimationView.addColorFilter(brandPrimaryColor)
+        binding.chatSwipeRefreshLayout.setColorSchemeColors(brandPrimaryColor)
 
-        theme.baseLightColor?.let(::getColorCompat)
-            ?.also(binding.newMessagesBadgeView::setTextColor)
-            ?.also(binding.scErrorLabel::setTextColor)
-        theme.baseLightColor?.let(::getColorStateListCompat)
-            ?.also(binding.scErrorLabel::setCompoundDrawableTintList)
+        // The root of `chat_view.xml` is a `<merge>`, so it has no slot for a background attribute.
+        setBackgroundColor(context.gliaAttrColor(R.attr.gliaChatBackgroundColor, R.color.glia_chat_background_color))
 
-        theme.systemNegativeColor?.let(::getColorCompat)
-            ?.also(binding.scErrorLabel::setBackgroundColor)
-
-        val disabledInputColor = theme.baseShadeColor?.let(::getColorCompat)
-            ?.also(binding.chatDivider::setBackgroundColor)
-            ?.also(binding.scBottomBannerDivider::setBackgroundColor)
-
-        theme.baseDarkColor?.let(::getColorCompat)
-            ?.also { binding.chatEditText.applyTextColor(it, disabledInputColor) }
-        theme.baseNormalColor?.let(::getColorCompat)
-            ?.also { binding.chatEditText.applyHintColor(it, disabledInputColor) }
-            ?.also { binding.addAttachmentButton.applyImageColor(it, disabledInputColor) }
-            ?.also(binding.scBottomBannerLabel::setTextColor)
-        theme.systemAgentBubbleColor?.let(::getColorCompat)?.also(binding.scBottomBannerLabel::setBackgroundColor)
-
-        // other
-        theme.sendMessageButtonTintColor?.let(::getColorCompat)
-            ?.also { binding.sendButton.applyImageColor(it, disabledInputColor) }
-        theme.gliaChatBackgroundColor?.let(::getColorCompat)?.also(::setBackgroundColor)
-        binding.gvaQuickRepliesLayout.updateTheme(theme)
-
-        // fonts
-        theme.fontRes?.also { binding.chatEditText.typeface = getFontCompat(it) }
+        // A `textAppearance` would win over a typeface set by the theme, so it has to be applied here.
+        context.applyGliaThemeFont(binding.chatEditText)
 
         // remote locales
         binding.scErrorLabel.setLocaleText(R.string.secure_messaging_chat_unavailable_message)
@@ -821,7 +764,7 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     }
 
     private fun showExitQueueDialog() = showDialog {
-        Dialogs.showExitQueueDialog(context = context, uiTheme = theme, positiveButtonClickListener = {
+        Dialogs.showExitQueueDialog(context = context, positiveButtonClickListener = {
             resetDialogStateAndDismiss()
             controller?.endEngagementDialogYesClicked()
             onEndListener?.onEnd()
@@ -833,7 +776,7 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     }
 
     private fun showEndEngagementDialog() = showDialog {
-        Dialogs.showEndEngagementDialog(context = context, uiTheme = theme, positiveButtonClickListener = {
+        Dialogs.showEndEngagementDialog(context = context, positiveButtonClickListener = {
             resetDialogStateAndDismiss()
             controller?.endEngagementDialogYesClicked()
         }, negativeButtonClickListener = {
@@ -843,7 +786,7 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     }
 
     private fun showUnexpectedErrorDialog() = showDialog {
-        Dialogs.showUnexpectedErrorDialog(context, theme) {
+        Dialogs.showUnexpectedErrorDialog(context) {
             resetDialogStateAndDismiss()
             controller?.unexpectedErrorDialogDismissed()
             onEndListener?.onEnd()
@@ -851,7 +794,7 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     }
 
     private fun showOverlayPermissionsDialog() = showDialog {
-        Dialogs.showOverlayPermissionsDialog(context = context, uiTheme = theme, positiveButtonClickListener = {
+        Dialogs.showOverlayPermissionsDialog(context = context, positiveButtonClickListener = {
             controller?.overlayPermissionsDialogDismissed()
             resetDialogStateAndDismiss()
             activityLauncher.launchOverlayPermission(context)
@@ -864,7 +807,6 @@ internal class ChatView(context: Context, attrs: AttributeSet?, defStyleAttr: In
     private fun showLeaveCurrentConversationDialog(action: LeaveDialogAction) = showDialog {
         Dialogs.showLeaveCurrentConversationDialog(
             context,
-            theme,
             onStay = {
                 resetDialogStateAndDismiss()
                 controller?.leaveCurrentConversationDialogStayClicked()

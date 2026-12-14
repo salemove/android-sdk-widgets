@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.content.withStyledAttributes
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
@@ -29,8 +30,8 @@ import kotlin.properties.Delegates
 internal class OperatorStatusView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0,
-    defStyleRes: Int = 0
+    defStyleAttr: Int = ResourcesCompat.ID_NULL,
+    defStyleRes: Int = ResourcesCompat.ID_NULL
 ) : ConstraintLayout(context, attrs, defStyleAttr, defStyleRes) {
 
     private val binding by lazy {

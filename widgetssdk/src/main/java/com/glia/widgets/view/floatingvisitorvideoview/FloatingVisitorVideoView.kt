@@ -7,6 +7,7 @@ import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageButton
 import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.get
 import androidx.core.view.isVisible
 import com.glia.androidsdk.comms.VideoView
@@ -28,7 +29,7 @@ import com.google.android.material.card.MaterialCardView
 internal class FloatingVisitorVideoView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = ResourcesCompat.ID_NULL
 ) : MaterialCardView(context, attrs, defStyleAttr) {
     internal var onFlipButtonClickListener: OnClickListener? = null
 

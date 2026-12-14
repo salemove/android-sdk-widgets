@@ -9,6 +9,7 @@ import android.view.View.OnClickListener
 import androidx.annotation.ColorInt
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.appcompat.widget.LinearLayoutCompat
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import com.glia.androidsdk.chat.SingleChoiceOption
@@ -32,7 +33,7 @@ import kotlin.properties.Delegates
 internal class SingleChoiceCardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = ResourcesCompat.ID_NULL
 ) : LinearLayoutCompat(context, attrs, defStyleAttr) {
     private var onOptionClickedListener: OnOptionClickedListener? = null
     private var binding: SingleChoiceCardViewBinding by Delegates.notNull()

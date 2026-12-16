@@ -102,6 +102,9 @@ import com.google.android.material.shape.MarkerEdgeTreatment
 import java.util.concurrent.Executor
 import kotlin.properties.Delegates
 
+// `Optimizer.OPTIMIZATION_DIRECT` from constraintlayout-core, which is not on the compile classpath.
+private const val OPTIMIZATION_DIRECT: Int = 1
+
 internal class ChatView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -234,6 +237,9 @@ internal class ChatView @JvmOverloads constructor(
     private var snackBarDelegate: SnackBarDelegate? = null
 
     init {
+        // Direct resolution leaves the chat list one layout pass behind when the message input grows,
+        // so the list is drawn under the input (MOB-5083).
+        optimizationLevel = optimizationLevel and OPTIMIZATION_DIRECT.inv()
         initConfigurations()
         bindViews()
         setupViewAppearance()

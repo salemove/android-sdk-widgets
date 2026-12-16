@@ -321,17 +321,29 @@ Hooks live in `.git-hooks/` and are installed on every Gradle sync via `scripts/
 
 ### CI Pipeline
 
-All four GitHub Actions workflows are thin `curl` triggers to Bitrise (`workflow_dispatch` only). Real CI lives in `bitrise.yml`. Key Bitrise workflows:
+CI and releases run on GitHub Actions. The workflows replaced the Bitrise ones in November 2026 (commit 59dfb94c). Each file names the Bitrise workflow it replaces.
 
-- `development` — runs on merge to `development`
-- `pull_request` — PR validation
-- `publish_to_nexus` — release publication; auto-increments patch version after successful publish
-- `_increment_project_version` — version bump helper
-- `upgrade_dependencies`, `upgrade_telemetry_dependency` — automated dependency PRs
-- `post_release` — post-publication steps (triggers Flutter/Ionic/RN wrapper dispatch + Cortex Financial app build)
-- `browserstack_upload` — demo app upload for device testing
+- `ci.yml` runs on every PR and every push to `development`. It runs lint, Dokka, unit tests and `verifySnapshots`. On a push to `development` it also uploads the release test app to BrowserStack and keeps its APK and R8 mapping for 14 days.
+- `deployment.yml` publishes a release to Maven Central. Start it by hand on `master`. It waits for approval in the `release` environment, then tags, creates the GitHub release and bumps the patch version.
+- `increment-project-version.yml` opens a PR that bumps `version.properties`.
+- `set-core-sdk-version.yml` and `set-telemetry-version.yml` open dependency PRs. The Core SDK and Telemetry repos start them after each release.
+- `post-release.yml` asks the Cortex banking app and the Flutter, Ionic and React Native wrappers to bump the Widgets SDK. Start it by hand once the release is on Maven Central.
+- `gitleaks-scan.yml` scans for secrets. `auto-set-snyk-bot-pr-target.yml` retargets Snyk PRs.
 
-Maven Central signing: `ORG_GRADLE_PROJECT_signAllPublications=true` is set by Bitrise — it is not in any in-repo file.
+No workflow calls Bitrise. `bitrise.yml` is still in the repo, but no Bitrise check reports on PRs or `development`.
+
+Maven Central signing: `deployment.yml` sets `ORG_GRADLE_PROJECT_signAllPublications=true` in its publish step. It is not in any Gradle file.
+
+### Reading test app crashes from BrowserStack
+
+R8 shrinks and obfuscates the release test app, and BrowserStack cannot decode its stack traces. Decode them by hand:
+
+1. The acceptance tests run the latest BrowserStack upload with custom id `WidgetsSdkAndroidTestApp`. The `test-app` job in `.github/workflows/ci.yml` builds and uploads it on every push to `development`.
+2. The release `versionName` is `1.0-<first 8 characters of the commit SHA>`. BrowserStack should show it as `app_version` in the session details (`GET /app-automate/sessions/<id>.json`). Check that field, because this is not confirmed yet.
+3. Find the CI run: `gh run list --workflow ci.yml --commit $(git rev-parse <sha>)`. The `--commit` filter needs the full SHA and returns nothing for the short one.
+4. Download the mapping: `gh run download <run-id> -n widgets-test-app-release-mapping`. CI keeps it for 14 days.
+5. Decode the trace: `$ANDROID_HOME/cmdline-tools/latest/bin/retrace mapping.txt stacktrace.txt`.
+6. A crash caused by shrinking means the SDK is missing a consumer rule. Fix `widgetssdk/consumer-rules.pro` after review (see `widgetssdk/CLAUDE.md`), not `app/proguard-rules.pro`.
 
 ---
 

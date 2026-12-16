@@ -64,6 +64,11 @@ android {
       shrinkResources true
       proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
       resValue("string", "firebase_app_id", FIREBASE_APP_ID)
+      // GitHub Actions sets GITHUB_SHA. The SHA in the version name leads from an APK to its CI run and R8 mapping.
+      def commitSha = providers.environmentVariable('GITHUB_SHA').orNull
+      if (commitSha) {
+        versionNameSuffix "-${commitSha.take(8)}"
+      }
     }
   }
   lint {

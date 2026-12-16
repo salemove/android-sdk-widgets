@@ -112,6 +112,7 @@ scripts/                # version-updater.gradle, direct-core.gradle, changelog,
 - [Gotchas](docs/claude-reference.md#gotchas)
 - [Stack Constraints](docs/claude-reference.md#stack-constraints)
 - [Workflows and Commands](docs/claude-reference.md#workflows-and-commands)
+- [Reading test app crashes from BrowserStack](docs/claude-reference.md#reading-test-app-crashes-from-browserstack)
 - [Git Intelligence](docs/claude-reference.md#git-intelligence)
 
 ### Subdirectory Guides

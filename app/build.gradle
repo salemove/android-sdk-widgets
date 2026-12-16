@@ -19,13 +19,6 @@ android {
     testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
   }
 
-  buildTypes {
-    release {
-      minifyEnabled true
-      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-    }
-  }
-
   signingConfigs {
     debug {
       storeFile file('debug.keystore')
@@ -62,9 +55,14 @@ android {
       applicationIdSuffix '.debug'
       resValue("string", "firebase_app_id", FIREBASE_APP_ID_DEBUG)
     }
+    // Release goes through R8 like an integrator's app, with no app keep rules,
+    // so the acceptance tests catch shrinking regressions in the SDK.
     release {
-      initWith debug
-      applicationIdSuffix ''
+      signingConfig signingConfigs.debug
+      debuggable false
+      minifyEnabled true
+      shrinkResources true
+      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
       resValue("string", "firebase_app_id", FIREBASE_APP_ID)
     }
   }

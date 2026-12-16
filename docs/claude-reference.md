@@ -48,7 +48,7 @@ Version is read from `version.properties`, NOT `gradle.properties`. Bitrise work
 
 **`app/build.gradle` release variant ↔ locally-published SNAPSHOT**
 
-The demo app's release variant does NOT reference `project(':widgetssdk')`. Instead, `preReleaseBuild.dependsOn ':widgetssdk:publishSnapshotPublicationToMavenLocal'` publishes a SNAPSHOT to `~/.m2` and the release variant consumes it. Debug uses the project dependency directly. Evidence: `app/build.gradle`
+The demo app's release variant does NOT reference `project(':widgetssdk')`. Instead, `preReleaseBuild.dependsOn ':widgetssdk:publishSnapshotPublicationToMavenLocal'` publishes a SNAPSHOT to `~/.m2` and the release variant consumes it. Debug uses the project dependency directly. Release also runs strict R8 with no app keep rules, so the acceptance tests run against a shrunk app like an integrator's. A shrinking crash there points to a missing SDK consumer rule. Do not fix it in `app/proguard-rules.pro`. Evidence: `app/build.gradle`
 
 **`InitializationProvider` ↔ Core SDK's `InitializationProvider`**
 

@@ -1,4 +1,3 @@
-# Replaces the Bitrise `publish_to_nexus` workflow.
 # Dispatch it on master. The job waits for approval in the `release` environment.
 name: Deployment
 

@@ -1,6 +1,5 @@
-# Replaces the Bitrise `post_release` workflow. Run it once the release is
-# visible on Maven Central: each downstream repo opens a PR that bumps its
-# Widgets SDK dependency, and that PR's CI resolves the new version.
+# Run it once the release is visible on Maven Central: each downstream repo opens
+# a PR that bumps its Widgets SDK dependency, and that PR's CI resolves the new version.
 name: Post Release
 
 on:

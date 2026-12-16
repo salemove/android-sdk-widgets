@@ -35,9 +35,9 @@ cd "$PROJECT_ROOT"
 # Get current git hooks configuration
 CURRENT_HOOKS_PATH=$(git config --get core.hooksPath 2>/dev/null || echo "")
 
-# Skip if it runs in a Bitrise CI environment
-if [ "$BITRISE_IO" = "true" ]; then
-  log "⚠️  Detected Bitrise CI environment, skipping git hooks setup"
+# Skip on CI. Runners lack gitleaks and trufflehog, so the pre-commit hook would abort bot commits.
+if [ "$CI" = "true" ]; then
+  log "⚠️  Detected CI environment, skipping git hooks setup"
   exit 0
 fi
 

@@ -1,5 +1,4 @@
-# Replaces the Bitrise `upgrade_dependencies` workflow. android-sdk dispatches this after
-# each release:
+# android-sdk dispatches this after each release:
 #   gh workflow run set-core-sdk-version.yml \
 #     -R salemove/android-sdk-widgets --ref development -f version=<version>
 name: Set Core SDK version

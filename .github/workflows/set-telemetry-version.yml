@@ -1,5 +1,4 @@
-# Replaces the Bitrise `upgrade_telemetry_dependency` workflow. android-telemetry dispatches this after
-# each release:
+# android-telemetry dispatches this after each release:
 #   gh workflow run set-telemetry-version.yml \
 #     -R salemove/android-sdk-widgets --ref development -f version=<version>
 name: Set Telemetry lib version

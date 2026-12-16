@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.StrictMode;
 import android.text.TextUtils;
 import android.util.Log;
+import android.webkit.WebView;
 
 import com.glia.widgets.BuildConfig;
 import com.glia.widgets.GliaWidgets;
@@ -24,6 +25,8 @@ public class Application extends android.app.Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        // The acceptance tests switch Appium into the WebView context. That needs this, because release builds are not debuggable.
+        WebView.setWebContentsDebuggingEnabled(true);
         initFirebase();
 
         GliaWidgets.setCustomCardAdapter(new ExampleCustomCardAdapter());

@@ -42,9 +42,9 @@ Adding a theme property requires edits to both `DefaultTheme` (the top-level fun
 
 `PushNotificationsImpl` intercepts `SECURE_MESSAGING_TYPE` push payloads before Core ever sees them. Core has zero visibility into secure messaging push. Treat this as a hidden interception layer when debugging PN behavior.
 
-**`version.properties` ↔ Bitrise automation**
+**`version.properties` ↔ release automation**
 
-Version is read from `version.properties`, NOT `gradle.properties`. Bitrise workflows use `git stash` around version bumps to prevent bot PR merge conflicts. The timestamp field was deliberately removed from `version.properties` to eliminate a recurring source of conflicts.
+Version is read from `version.properties`, NOT `gradle.properties`. The timestamp field was deliberately removed from `version.properties` to eliminate a recurring source of conflicts.
 
 **`app/build.gradle` release variant ↔ locally-published SNAPSHOT**
 
@@ -158,7 +158,7 @@ Both channels are required when logging on public API paths:
 
 7. **Never add Paparazzi to the default `buildTypes` block.** It is scoped to the `snapshot` build type specifically to isolate Kotlin classpath injection. Evidence: `widgetssdk/build.gradle`
 
-8. **Never put version numbers in `gradle.properties`.** `version.properties` is the single source of truth. Bitrise automation reads it via Gradle tasks and uses `git stash` around bot-authored version bumps.
+8. **Never put version numbers in `gradle.properties`.** `version.properties` is the single source of truth. The GitHub Actions workflows read and write it through Gradle tasks.
 
 9. **Never commit Paparazzi snapshot PNGs without Git LFS.** `.gitattributes` routes `widgetssdk/src/test/snapshots/**/*.png` through LFS. Always verify LFS is initialized (`git lfs install`) before working on snapshot tests.
 
@@ -200,7 +200,7 @@ Both channels are required when logging on public API paths:
 
 **Auth + engagement-end lifecycle boundary is fragile.** A fix for "engagement end during de-authentication" was deliberately reverted (commit `bdcf1895`). A flag was added separately to suppress the push notification permission dialog during authentication flow. Any change touching auth state, engagement end, or push notification permission timing in the same commit should be treated with heightened caution.
 
-**Gradle sync auto-installs Git hooks and requires local tooling.** `scripts/setup-git-hooks.sh` runs on every Gradle sync. It requires `gitleaks`, `trufflehog`, and `git-lfs`. Set `ANDROID_WIDGETS_SDK_SKIP_GIT_HOOKS=true` to bypass. Auto-bypassed when `BITRISE_IO=true`.
+**Gradle sync auto-installs Git hooks and requires local tooling.** `scripts/setup-git-hooks.sh` runs on every Gradle sync. It requires `gitleaks`, `trufflehog`, and `git-lfs`. Set `ANDROID_WIDGETS_SDK_SKIP_GIT_HOOKS=true` to bypass.
 
 **`LocaleString` view extensions register live listeners, not one-shot setters.** Calling `setLocaleText(R.string.glia_foo)` on a `TextView` registers a listener that re-resolves on every locale change. Directly assigning `text = getString(R.string.glia_foo)` does not update on locale change.
 
@@ -310,7 +310,7 @@ Hooks live in `.git-hooks/` and are installed on every Gradle sync via `scripts/
 
 - `pre-commit` — runs `gitleaks` and `trufflehog` for secret scanning. Delegates to `$HOME/.git-hooks/pre-commit` if present.
 - `pre-push` — enforces `git-lfs`.
-- Bypass: set `ANDROID_WIDGETS_SDK_SKIP_GIT_HOOKS=true`. Auto-bypassed when `BITRISE_IO=true`.
+- Bypass: set `ANDROID_WIDGETS_SDK_SKIP_GIT_HOOKS=true`.
 - Install required tools: `brew install gitleaks trufflehog git-lfs`
 
 ### Branch Strategy
@@ -321,17 +321,17 @@ Hooks live in `.git-hooks/` and are installed on every Gradle sync via `scripts/
 
 ### CI Pipeline
 
-All four GitHub Actions workflows are thin `curl` triggers to Bitrise (`workflow_dispatch` only). Real CI lives in `bitrise.yml`. Key Bitrise workflows:
+CI runs on GitHub Actions. The workflows are in `.github/workflows/`:
 
-- `development` — runs on merge to `development`
-- `pull_request` — PR validation
-- `publish_to_nexus` — release publication; auto-increments patch version after successful publish
-- `_increment_project_version` — version bump helper
-- `upgrade_dependencies`, `upgrade_telemetry_dependency` — automated dependency PRs
-- `post_release` — post-publication steps (triggers Flutter/Ionic/RN wrapper dispatch + Cortex Financial app build)
-- `browserstack_upload` — demo app upload for device testing
+- `ci.yml` — PR validation. On pushes to `development` it also builds the test app and uploads it to BrowserStack
+- `gitleaks-scan.yml` — secret scanning
+- `deployment.yml` — release publication, dispatched on `master` and approved in the `release` environment; calls `increment-project-version.yml` after each release
+- `increment-project-version.yml` — version bump PR
+- `set-core-sdk-version.yml`, `set-telemetry-version.yml` — dependency bump PRs, dispatched by `android-sdk` and `android-telemetry`
+- `post-release.yml` — dispatches the Widgets SDK version bump in the Flutter, Ionic, React Native and Cortex Financial repos
+- `auto-set-snyk-bot-pr-target.yml` — retargets Snyk bot PRs to `development`
 
-Maven Central signing: `ORG_GRADLE_PROJECT_signAllPublications=true` is set by Bitrise — it is not in any in-repo file.
+Maven Central signing: `ORG_GRADLE_PROJECT_signAllPublications=true` is set in `deployment.yml`.
 
 ---
 
@@ -363,7 +363,7 @@ Maven Central signing: `ORG_GRADLE_PROJECT_signAllPublications=true` is set by B
 
 - **Service Credential API key removed (MOB-5625)** — `SiteApiKey` and `AuthorizationMethod` are gone; do not add a key/secret back.
 
-- **`version.properties` timestamp field removal** — removed specifically to prevent bot-authored Bitrise version-bump PRs from conflicting with developer PRs. Do not add any auto-generated or timestamp-based field back.
+- **`version.properties` timestamp field removal** — removed specifically to prevent bot-authored version-bump PRs from conflicting with developer PRs. Do not add any auto-generated or timestamp-based field back.
 
 - **`resolutionStrategy.cacheChangingModulesFor 0, 'seconds'`** — forces SNAPSHOT re-fetch on every build. Do not add a caching duration to "optimize" CI build times.
 

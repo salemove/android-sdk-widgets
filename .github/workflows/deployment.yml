@@ -1,4 +1,3 @@
-# Replaces the Bitrise `publish_to_nexus` workflow.
 # Dispatch it on master. The job waits for approval in the `release` environment.
 name: Deployment
 
@@ -82,8 +81,8 @@ jobs:
           ORG_GRADLE_PROJECT_signAllPublications: 'true'
         run: ./gradlew :widgetssdk:publishMavenPublicationToMavenCentralRepository
 
-      # The deprecated Bitrise amazon-s3-upload step applied public-read and
-      # deleted stale objects, so keep the same sync semantics.
+      # The bucket serves the public API docs, so objects must be public-read.
+      # --delete removes pages of classes that no longer exist.
       - name: Upload API docs
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.DOCS_AWS_ACCESS_KEY_ID }}

@@ -1,5 +1,4 @@
-# Replaces the Bitrise `authenticated_increment_project_version` workflow.
-# Also called by deployment.yml after each release, as Bitrise did with after_run.
+# Also called by deployment.yml after each release.
 name: Increment project version
 
 on:

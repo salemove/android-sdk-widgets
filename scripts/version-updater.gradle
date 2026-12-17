@@ -163,7 +163,7 @@ class UpdateProjectVersion extends DefaultTask {
 tasks.register('saveWidgetsVersion', UpdateProjectVersion)
 
 /**
- * This task is used by Bitrise release flow to dynamically increment the current Widgets SDK version
+ * Increments the current Widgets SDK version
  * Usage example:
  * ./gradlew bumpVersionMinorLevel
  */
@@ -184,7 +184,7 @@ tasks.register('bumpVersionMinorLevel') {
 }
 
 /**
- * This task is used by Bitrise release flow to read current Widgets SDK version
+ * Prints the current Widgets SDK version
  * Usage example:
  * ./gradlew -q printCurrentVersionName
  */

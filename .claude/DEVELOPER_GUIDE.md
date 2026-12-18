@@ -69,7 +69,7 @@ You can also ask Claude to run `gh` commands directly:
 
 Claude drives phones and emulators with the [Android CLI](https://developer.android.com/tools/agents) (`android`).
 
-**Setup:**
+**Setup:** Install the CLI, then run `android init`. It installs the android-cli skill for Claude Code. Run `android update` from time to time to update the CLI and that skill together. Do not also install the Android CLI plugin for Claude Code. It holds the same skill and nothing else, so Claude would load the skill twice. The full environment setup is in [README.md](../README.md), "Development setup".
 
 **Commands:**
 - `android emulator list|start|stop`: manage emulators
@@ -88,6 +88,8 @@ Run `android --help` for the full list. The CLI changes often.
 - "List the Android emulators"
 - "Install the debug APK on the emulator"
 - "Tap the Send button"
+
+**Running and testing the test app:** the `test-app` skill (`.claude/skills/test-app/`) covers environments, config, the Glia Hub, emulator and device pitfalls, apksim and the deep link.
 
 ## Parallel Execution Best Practices
 

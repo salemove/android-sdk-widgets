@@ -127,6 +127,7 @@ scripts/                # version-updater.gradle, direct-core.gradle, changelog,
 
 ### External
 - [Theming migration guide](docs/theming-migration.md) — legacy `gliaChatStyle` chain → `GliaTheme`, precedence, removed APIs
+- [README](README.md): development setup (Android SDK, JDK, PATH, test app config)
 - [Developer Guide](.claude/DEVELOPER_GUIDE.md) — local setup, composite build, git hooks
 - [Developer Docs](https://developer.glia.com/api-usage-refs/android-api) — public API reference
 - [iOS counterpart](https://github.com/salemove/ios-sdk-widgets) — cross-platform parity reference

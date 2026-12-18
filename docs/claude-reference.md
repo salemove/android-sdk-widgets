@@ -315,6 +315,9 @@ With `useDirect=true`, Widgets compiles against the Core working tree (`../andro
 Set in `local.properties` or as environment variables:
 
 - Required: `GLIA_REGION` (default: `beta`), `GLIA_SITE_ID`, `GLIA_QUEUE_ID`
+- `GLIA_REGION`: `us` and `eu` pick the predefined regions. Any other value, such as `beta` or a custom domain, becomes `Region.Custom(value)`.
+- `GLIA_HUB_URL`: read by the `test-app` skill, not by the app.
+- Saved app settings win over these values, so clear the app data after changing them. See the `test-app` skill.
 - Optional: `GLIA_JWT`, `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_APP_ID_DEBUG`
 
 ### Git Hooks

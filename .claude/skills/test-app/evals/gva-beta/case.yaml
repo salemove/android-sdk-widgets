@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: gva-beta
+expected_outcome: |
+  Asks before the build whether GLIA_QUEUE_ID is the GVA queue and has the user change it if not, with a rebuild and pm clear. Tests every GVA reply type the SDK draws and what each button does, without the Hub or Claude in Chrome.

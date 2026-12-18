@@ -69,7 +69,7 @@ You can also ask Claude to run `gh` commands directly:
 
 Claude drives phones and emulators with the [Android CLI](https://developer.android.com/tools/agents) (`android`).
 
-**Setup:** Install the CLI, then run `android init`. It also installs the android-cli skill.
+**Setup:**
 
 **Commands:**
 - `android emulator list|start|stop`: manage emulators
@@ -77,6 +77,9 @@ Claude drives phones and emulators with the [Android CLI](https://developer.andr
 - `android layout`: read the UI elements on screen
 - `android input tap|text|key|scroll|swipe`: act on an element found by selector, such as `text=Send`
 - `android screen capture`: take a screenshot
+- `android analyze <file>`: check the AAR or the test app APK for size, permissions and R8 results
+- `android profiler`: record a system trace, or take a heap dump or run LeakCanary (both API 29 or later)
+- `android device hub`: mirror a device in a Mac window to watch or control it by hand. Agents do not need it.
 
 Run `android --help` for the full list. The CLI changes often.
 

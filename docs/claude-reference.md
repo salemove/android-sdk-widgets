@@ -91,7 +91,8 @@ The demo app's release variant does NOT reference `project(':widgetssdk')`. Inst
 
 - Controllers use SEGREGATED `CompositeDisposable`s: `disposable` (main, long-lived), `mediaUpgradeDisposable` (cleared on pause), `connectionDisposable` (cleared on pause). Evidence: `widgetssdk/src/main/java/com/glia/widgets/call/CallController.kt`, `widgetssdk/src/main/java/com/glia/widgets/chat/controller/ChatController.kt`
 - Subscriptions added via `disposable.add(...)` or `.also(disposable::add)` — both styles coexist, no enforced preference.
-- Tests must set up `RxAndroidPlugins.setInitMainThreadSchedulerHandler { Schedulers.trampoline() }` in `@Before` and reset in `@After`. No shared rule. Evidence: `widgetssdk/src/test/java/com/glia/widgets/chat/ChatManagerTest.kt`
+- Tests that use `AndroidSchedulers.mainThread()` must set both `RxAndroidPlugins.setInitMainThreadSchedulerHandler { Schedulers.trampoline() }` and `RxAndroidPlugins.setMainThreadSchedulerHandler { Schedulers.trampoline() }` in `@Before`, and call `RxAndroidPlugins.reset()` in `@After`. No shared rule. Evidence: `widgetssdk/src/test/java/com/glia/widgets/chat/ChatManagerTest.kt`
+- The init handler alone is not enough. Robolectric reuses one sandbox across test classes in a Gradle worker. If an earlier test (such as `CallActivityTest`) already loaded `AndroidSchedulers`, the init handler does nothing and streams run on the real main looper. The symptom is a latch timeout or "wanted but not invoked" that fails only in a full-suite run.
 - Always provide error handlers in `.subscribe()` — bare lambda subscriptions that swallow errors are forbidden.
 - The chat bubble is the only coroutine user: `ChatBubbleController` publishes one `StateFlow<BubbleUiModel>`, and `ChatHeadService`, `ChatHeadLayout` and `ActivityWatcherForChatHead` collect it. Its inputs are still RxJava streams. Other features stay on RxJava. Evidence: `widgetssdk/src/main/java/com/glia/widgets/internal/chathead/ChatBubbleController.kt`
 
@@ -180,6 +181,10 @@ Both channels are required when logging on public API paths:
 
 18. **Never log PII.** No user input, operator names, message content, or any personally identifiable data may appear in any log channel.
 
+19. **Never add a value to the public `GliaWidgetsException.Cause` enum when Core adds a new `GliaException.Cause`.** The public enum is an API commitment. Map the new cause to the closest existing one and put the detail in the message, as `ALREADY_AUTHENTICATED` maps to `INVALID_INPUT`. Evidence: `widgetssdk/src/main/java/com/glia/widgets/GliaWidgetsException.kt`, `widgetssdk/src/main/java/com/glia/widgets/di/GliaCoreImpl.kt` (`toInitializationError`)
+
+20. **Never recreate a type that Core removed.** Adapt Widgets to the new Core API instead. When Core removed `SendMessagePayload`, Widgets moved to the per-type `Chat` and `SecureConversations` send methods (commit `02932664`). The internal `OutgoingMessage` serves that new flow and is not a copy of the old payload. Evidence: `widgetssdk/src/main/java/com/glia/widgets/chat/model/OutgoingMessage.kt`
+
 ---
 
 ## Gotchas
@@ -222,6 +227,10 @@ Both channels are required when logging on public API paths:
 
 **`@Parcelize` silently no-ops if the kotlin-parcelize compiler artifact is missing from `kotlinCompilerPluginClasspath`.** Under AGP 9 built-in Kotlin, the standalone `org.jetbrains.kotlin.plugin.parcelize` Gradle plugin alone is not enough — the Kotlin compiler classpath stays empty and `@Parcelize`-annotated classes fail with "Class is not abstract and does not implement abstract members" at compile time. The fix is to declare both the runtime (`implementation libs.kotlin.parcelize.runtime`) and the compiler (`kotlinCompilerPluginClasspath "org.jetbrains.kotlin:kotlin-parcelize-compiler:<kotlinVersion>"`) explicitly in `widgetssdk/build.gradle`.
 
+**The chat bubble position is a shared fraction, mapped to pixels only where bounds are known.** `ChatBubbleController.bubblePosition` stores a `BubblePosition` as fractions of the host's draggable range, and each host writes it on drag release. Only `ChatHeadLayout.onSizeChanged` and `ChatHeadService.addWindowIfAbsent` (just before `WindowManager.addView`) map it to pixels, so never position the bubble from a lifecycle callback or at construction. Fractions survive rotation, so the bubble needs no save/restore or orientation guard. Evidence: `widgetssdk/src/main/java/com/glia/widgets/internal/chathead/BubblePosition.kt`
+
+**Moving from a Core `RequestCallback` to `onSuccess`/`onFailure` lambdas can drop code.** The old callback ran some code for both results. That code must now run in both lambdas, so put it in a named private method and call it from each. Example: `AuthenticationManager.authenticate` calls `reportAuthenticationAttempt()` (which calls `pushClickHandlerController.onAuthenticationAttempt()`) on success and on failure. Evidence: `widgetssdk/src/main/java/com/glia/widgets/internal/authentication/AuthenticationManager.kt`
+
 ---
 
 ## Stack Constraints
@@ -237,6 +246,8 @@ All of the following pins have WHY comments in `gradle/libs.versions.toml` and m
 - `coil 3.3.0` — 3.4.0 pulls `kotlin-stdlib` 2.3.10, raising the integrator's minimum Kotlin to 2.2.0; 3.5.0 ships Kotlin 2.4.0 metadata, unreadable by the project's Kotlin 2.2.21 compiler.
 - `ktor 3.4.3` — 3.5.x is built on Kotlin 2.3.21, above the project's 2.2.21 pin.
 - `leakcanary 3.0-alpha-8` — 3.0-alpha-9 ships an `<adaptive-icon>` resource requiring `sdk 26`, which breaks AAPT resource linking at this project's `minSdk 24`.
+
+Prove a version change with a real build, not release notes. Run, for example, `./gradlew :app:assembleDebug` and `./gradlew :widgetssdk:checkDebugAarMetadata --rerun-tasks`. Capture the exit code with `cmd > log 2>&1; echo $?`, because piping into `tail` hides a failure.
 
 ### Forced Resolution Rules
 
@@ -294,8 +305,10 @@ When iterating against an unreleased local Core SDK:
 
 1. Add `dependency.coreSdk.useDirect=true` to `local.properties` (overrides `CORE_SDK_USE_DIRECT` environment variable).
 2. Optionally set `dependency.coreSdk.path=<absolute path>` (defaults to `../android-sdk`).
-3. Debug and release build types use Gradle composite build (`includeBuild`) automatically.
+3. Only the debug build uses the local Core. Gradle swaps it in through a composite build (`includeBuild` in `settings.gradle`). The release build always uses the released Core pin (`dependency.coreSdk.version` in `version.properties`). The test app's release build uses the same pin, because it takes the SDK SNAPSHOT from mavenLocal, which is the SDK's release variant.
 4. For snapshot build type (Paparazzi tests): run `./gradlew widgetssdk:publishCoreSdkToLocalMaven` FIRST, then any snapshot tasks. The snapshot build type does not support `includeBuild`.
+
+With `useDirect=true`, Widgets compiles against the Core working tree (`../android-sdk` by default), so it follows whatever branch that checkout is on. To see what a released Core version really exposes, inspect its cached AAR under `~/.gradle/caches/modules-2/files-2.1/com.glia/android-sdk/<version>/`. Unzip `classes.jar` from it and run `javap` on the class.
 
 ### Demo App Environment Variables
 

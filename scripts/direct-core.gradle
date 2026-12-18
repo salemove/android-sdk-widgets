@@ -11,7 +11,7 @@
  * by adding the `dependency.coreSdk.path` property.
  * Or you can provide the path via the `$CORE_SDK_PATH` environment variable.
  *
- * Pay attention: only default build types (debug, release) are supported for direct Core SDK usage.
+ * Pay attention: only the debug build type uses direct Core SDK. The release build always uses the released Core pin.
  * If you want to build custom build types (like the snapshot), you need to publish the Core SDK
  * to the local maven repository.
  * You can do it by running the `:widgetssdk:publishCoreSdkToLocalMaven` task.

@@ -69,7 +69,7 @@ applyDirectTelemetryScriptIfPossible()
 private def readConfiguration(String projectDir) {
   Boolean gliaCoreSdkUseDirect = false
   Boolean gliaCoreSdkUseDirectFromLocalProperties = null
-  Boolean gliaCoreSdkUseDirectInEnv = System.getenv(gliaCoreSdkUseDirectInEnv) as Boolean
+  Boolean gliaCoreSdkUseDirectInEnv = System.getenv(gliaCoreSdkUseDirectInEnv)?.equalsIgnoreCase('true')
   String coreSdkPath = null
   String coreSdkPathEnv = System.getenv(gliaCoreSdkPathEnv) as String
   String coreSdkDefaultPath = null

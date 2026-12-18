@@ -192,15 +192,15 @@ check_config() {
   config FIREBASE_APP_ID_DEBUG "push tests on the debug build"
   config FIREBASE_APP_ID "push tests on the release build"
 
-  # Mirrors scripts/direct-core.gradle. Gradle reads any non-empty CORE_SDK_USE_DIRECT as true, even "false".
+  # Mirrors scripts/direct-core.gradle: local.properties wins over the environment. Only "true", in any case, turns direct Core on.
   local core_version direct=no core_source=- use_direct core_path
   core_version=$(sed -n 's/^dependency\.coreSdk\.version=//p' version.properties)
   if use_direct=$(prop dependency.coreSdk.useDirect); then
     core_source=local.properties
     [ "$(echo "$use_direct" | tr '[:upper:]' '[:lower:]')" = true ] && direct=yes
-  elif [ -n "${CORE_SDK_USE_DIRECT:-}" ]; then
+  elif [ -n "${CORE_SDK_USE_DIRECT+set}" ]; then
     core_source=env
-    direct=yes
+    [ "$(echo "$CORE_SDK_USE_DIRECT" | tr '[:upper:]' '[:lower:]')" = true ] && direct=yes
   fi
   if [ "$direct" = no ]; then
     config_row ok "Core SDK" "$core_source" "released $core_version"

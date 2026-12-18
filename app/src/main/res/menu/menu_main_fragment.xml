@@ -17,7 +17,7 @@
         <item
             android:id="@+id/lo_resume"
             android:icon="@android:drawable/ic_media_play"
-            android:title="Pause LO"
+            android:title="Resume LO"
             android:visible="false"
             app:showAsAction="always" />
 

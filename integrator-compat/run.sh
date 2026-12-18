@@ -85,15 +85,15 @@ evidence() {
   grep -A1 -m1 "What went wrong" "$1" | tail -1 | sed -E 's/^[[:space:]>]*//' | cut -c1-200 || true
 }
 
-# Mirrors scripts/direct-core.gradle: local.properties wins, then the environment variable, which
-# Groovy reads as true for any non-empty value
+# Mirrors scripts/direct-core.gradle: local.properties wins, then the environment variable.
+# Only "true", in any case, turns direct Core on.
 direct_core_source() {
   local file="$ROOT/local.properties"
   if [ -f "$file" ] && grep -qE '^dependency\.coreSdk\.useDirect=' "$file"; then
     if [ "$(prop "$file" dependency.coreSdk.useDirect | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" = true ]; then
       echo "dependency.coreSdk.useDirect=true in local.properties"
     fi
-  elif [ -n "${CORE_SDK_USE_DIRECT:-}" ]; then
+  elif [ "$(echo "${CORE_SDK_USE_DIRECT:-}" | tr '[:upper:]' '[:lower:]')" = true ]; then
     echo "CORE_SDK_USE_DIRECT=$CORE_SDK_USE_DIRECT"
   fi
 }

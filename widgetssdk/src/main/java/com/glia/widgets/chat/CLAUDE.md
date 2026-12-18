@@ -37,6 +37,7 @@ Kind, phase and real-time words follow the core vocabulary: android-sdk `.claude
 - **Do NOT merge the three `CompositeDisposable` instances.** `mediaUpgradeDisposable` and `connectionDisposable` must be released on pause but the controller survives pause; `disposable` must survive pauses but release only on permanent destroy. Consolidating them causes either resource leaks or premature disposal during orientation change.
 - **Do NOT subscribe to `observeTopBannerUseCase()` conditionally on Activity re-attach.** The subscription lives inside `disposable`, which survives config changes. Resubscribing on re-attach doubles observers and produces duplicate banner-visibility events — the known regression pattern where an SC becomes real-time.
 - **Do NOT emit view state from a non-`@Synchronized` path.** Direct `view?.emitState(...)` calls from a background thread race with `onDestroy`'s `synchronized(this) { view = null }`.
+- **Do NOT call `onMessageValidated()` for attachment-only sends.** `GliaSendMessageUseCase` calls it only when the text is not blank, because it exists to clear the text input. Attachment-only sends skip it on purpose. Evidence: `domain/GliaSendMessageUseCase.kt`
 - **Do NOT use `!!` for the view reference.** The view is nulled inside a `synchronized` block; unsafe non-null assertions crash on configuration change.
 
 ## For AI Agents

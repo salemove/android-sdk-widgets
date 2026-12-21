@@ -1,7 +1,7 @@
 # Theming migration guide
 
 > How to move an integration from the legacy `gliaChatStyle` chain to the `GliaTheme` style
-> introduced in Widgets SDK 4.0.0.
+> introduced in Widgets SDK 4.0.1.
 
 ## TL;DR
 
@@ -19,7 +19,7 @@ That is the whole contract. No activity theme to override, no `gliaChatStyle`, n
 `materialThemeOverlay`, and nothing to declare for the attributes you leave alone.
 
 **The legacy chain still works** for the values in its `materialThemeOverlay`. A few things around it
-changed in 4.0.0, so read [Breaking changes](#breaking-changes) before you upgrade. It is
+changed in 4.0.1, so read [Breaking changes](#breaking-changes) before you upgrade. It is
 *deprecated*, not removed: `gliaChatStyle`,
 `Application.Glia.Activity.Style`, `Application.Glia.Chat`, `ThemeOverlay.Glia.Chat` and the four
 `Application.Glia.*.Activity` themes are all marked `@deprecated`. Migrating is worthwhile because the
@@ -112,7 +112,7 @@ XML file dropped into `android/app/src/main/res/values/`. Nothing needs to touch
 
 These need action from integrators who used the affected resources.
 
-1. **Glia screens no longer use `Application.Glia.Activity.Style` as their theme.** Before 4.0.0 the
+1. **Glia screens no longer use `Application.Glia.Activity.Style` as their theme.** Before 4.0.1 the
    chat, call and translucent screens inherited your override of it, so items like `colorPrimary`,
    `materialAlertDialogTheme`, `fontFamily` or `android:statusBarColor` applied there. Now the SDK only
    reads `gliaChatStyle` from it. Overrides of `Application.Glia.Chat.Activity`,
@@ -157,7 +157,7 @@ Survey question widgets — the single-choice radio tint, the boolean and scale 
 titles, borders and error states — now resolve the theme (`gliaBrandPrimaryColor`,
 `gliaBaseDarkColor`, `gliaBaseNormalColor`, `gliaSystemNegativeColor`). Previously they kept the
 SDK's default blue regardless of any customization, so **an integration with a custom brand colour
-will see its surveys pick it up** starting with 4.0.0. No action is needed; if the new rendering is
+will see its surveys pick it up** starting with 4.0.1. No action is needed; if the new rendering is
 unwanted, remote JSON (`unifiedTheme.surveyTheme`) styles surveys explicitly and is unaffected by
 this change.
 

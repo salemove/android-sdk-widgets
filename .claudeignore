@@ -111,10 +111,6 @@ release/
 .m2/
 **/.m2/
 
-# Bitrise/CI artifacts
-bitrise.yml.bak
-**/bitrise-step-*/
-
 # Fastlane (if used)
 fastlane/report.xml
 fastlane/README.md

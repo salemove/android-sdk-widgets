@@ -1,4 +1,3 @@
-# Replaces the Bitrise `pull_request` and `development` workflows.
 name: CI
 
 on:
@@ -116,10 +115,18 @@ jobs:
             -F "file=@$APK" \
             --form-string "custom_id=WidgetsSdkAndroidTestApp"
 
-      # Takes over from the Bitrise install page for development builds.
+      # Lets people download and install development builds.
       - name: Keep test app APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: widgets-test-app-release-apk
           path: ${{ env.APK }}
+          retention-days: 14
+
+      # BrowserStack can't deobfuscate, so read its crashes with R8 retrace and this mapping.
+      - name: Keep test app R8 mapping
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: widgets-test-app-release-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
           retention-days: 14

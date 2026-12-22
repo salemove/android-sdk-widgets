@@ -57,7 +57,7 @@ data flow through the Core SDK. The Glia libraries it embeds:
 
 ## Gotchas
 
-1. **Snapshot build type cannot use composite-build Core substitution.** Debug and release use `includeBuild` to substitute Core SDK; the `snapshot` build type cannot. Run `./gradlew widgetssdk:publishCoreSdkToLocalMaven` first, then snapshot tasks. Mixing these causes silent resolution failures.
+1. **Snapshot build type cannot use composite-build Core substitution.** Only the debug build uses `includeBuild` to substitute the local Core SDK. The release build always uses the released Core pin from `version.properties`. The `snapshot` build type cannot use `includeBuild`. Run `./gradlew widgetssdk:publishCoreSdkToLocalMaven` first, then snapshot tasks. Mixing these causes silent resolution failures.
 
 2. **There is no manual app-create entry point.** `InitializationProvider` runs `Dependencies.onAppCreate()` before `Application.onCreate()`, so integrators call nothing at app startup — they only call `GliaWidgets.init(config, onComplete, onError)`. The deprecated `GliaWidgets.onAppCreate()` façade was removed in MOB-5542; do not reintroduce a public wrapper for it.
 
@@ -97,7 +97,7 @@ widgetssdk/             # Published AAR → see widgetssdk/CLAUDE.md
 │   └── helper/, view/  # Shared helpers, legacy UI base classes
 ├── src/test/           # Unit tests (MockK + Mockito-Kotlin, JUnit 4, Robolectric)
 └── src/testSnapshot/   # Paparazzi snapshot tests (custom build type) → see testSnapshot/CLAUDE.md
-app/                    # Demo app (compileSdk 36; release consumes locally-published SNAPSHOT)
+app/                    # Demo app (compileSdk 37; release consumes locally-published SNAPSHOT)
 lint_checker/           # Custom lint: UndocumentedApiIssue at ERROR severity
 scripts/                # version-updater.gradle, direct-core.gradle, changelog, git-hooks setup
 .git-hooks/             # pre-commit (gitleaks + trufflehog), pre-push (git-lfs)
@@ -127,6 +127,7 @@ scripts/                # version-updater.gradle, direct-core.gradle, changelog,
 
 ### External
 - [Theming migration guide](docs/theming-migration.md) — legacy `gliaChatStyle` chain → `GliaTheme`, precedence, removed APIs
+- [README](README.md): development setup (Android SDK, JDK, PATH, test app config)
 - [Developer Guide](.claude/DEVELOPER_GUIDE.md) — local setup, composite build, git hooks
 - [Developer Docs](https://developer.glia.com/api-usage-refs/android-api) — public API reference
 - [iOS counterpart](https://github.com/salemove/ios-sdk-widgets) — cross-platform parity reference

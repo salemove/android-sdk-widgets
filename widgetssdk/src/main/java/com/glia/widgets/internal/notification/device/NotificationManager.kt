@@ -108,5 +108,10 @@ internal class NotificationManager(
         }
     }
 
+    override fun removeMessageNotifications() {
+        notificationManager.cancel(NotificationFactory.SECURE_MESSAGING_NOTIFICATION_ID)
+        notificationManager.cancel(NotificationFactory.INTERACTION_NOTIFICATION_ID)
+    }
+
     private fun areNotificationsEnabledForChannel(id: String) = applicationContext.areNotificationsEnabledForChannel(id)
 }

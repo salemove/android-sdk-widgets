@@ -31,6 +31,10 @@ internal class GliaFileRepositoryImpl(
         bitmapCache.putBitmap(fileName, bitmap)
     }
 
+    override fun clearImageCache() {
+        bitmapCache.clear()
+    }
+
     override fun loadImageFromDownloads(fileName: String): Maybe<Bitmap> =
         downloadsFolderDataSource.getImageFromDownloadsFolder(fileName)
 

@@ -84,6 +84,15 @@ class GliaFileRepositoryTest {
     }
 
     @Test
+    fun `clearImageCache clears the bitmap cache`() {
+        every { bitmapCache.clear() } just Runs
+
+        repository.clearImageCache()
+
+        verify(exactly = 1) { bitmapCache.clear() }
+    }
+
+    @Test
     fun `loadImageFromCache returns error when not found`() {
         val fileName = "fileName"
         every { bitmapCache.getBitmapById(fileName) } returns null

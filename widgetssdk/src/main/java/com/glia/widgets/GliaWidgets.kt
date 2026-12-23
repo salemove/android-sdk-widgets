@@ -285,11 +285,12 @@ object GliaWidgets {
     /**
      * Clears everything the SDK knows about the current visitor and starts over with a new anonymous one.
      *
-     * Leaves the queue or ends the ongoing engagement and closes its UI without a survey, de-authenticates
-     * the visitor, unsubscribes them from Secure Conversations push notifications and clears the visitor
-     * session. Steps that need the network are best-effort: without a connection they are only logged, the
-     * visitor is still de-authenticated and cleared locally, and a new anonymous visitor is created once the
-     * network is back. Does nothing if the SDK is not initialized. Has no callback and never throws.
+     * Leaves the queue or ends the ongoing engagement without a survey, closes all open SDK screens, clears
+     * unsent messages and attachments, de-authenticates the visitor, unsubscribes them from Secure
+     * Conversations push notifications and clears the visitor session. Steps that need the network are
+     * best-effort: without a connection they are only logged, the visitor is still de-authenticated and
+     * cleared locally, and a new anonymous visitor is created once the network is back. Does nothing if the
+     * SDK is not initialized. Has no callback and never throws.
      */
     @JvmStatic
     fun clearVisitorData() {

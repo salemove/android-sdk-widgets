@@ -17,6 +17,7 @@ import com.glia.widgets.di.GliaCoreImpl
 import com.glia.widgets.di.RepositoryFactory
 import com.glia.widgets.di.UseCaseFactory
 import com.glia.widgets.engagement.EngagementRepository
+import com.glia.widgets.engagement.domain.ClearVisitorDataUseCase
 import com.glia.widgets.engagement.domain.EngagementTypeUseCase
 import com.glia.widgets.engagement.domain.IsQueueingOrLiveEngagementUseCase
 import com.glia.widgets.entrywidget.EntryWidgetHideController
@@ -304,12 +305,13 @@ class GliaWidgetsTest {
 
     @Test
     fun `clearVisitorData resets Widgets state, then clears the Core session with pushes stopped`() {
-        val (engagementRepository, secureConversationsRepository) = mockClearVisitorSessionDependencies()
+        val (engagementRepository, secureConversationsRepository, clearVisitorDataUseCase) = mockClearVisitorSessionDependencies()
 
         GliaWidgets.clearVisitorData()
 
-        inOrder(engagementRepository, secureConversationsRepository, gliaCore) {
+        inOrder(engagementRepository, clearVisitorDataUseCase, secureConversationsRepository, gliaCore) {
             verify(engagementRepository).reset()
+            verify(clearVisitorDataUseCase).invoke()
             verify(secureConversationsRepository).unsubscribeAndResetData()
             verify(gliaCore).clearVisitorSession(true)
         }
@@ -317,19 +319,20 @@ class GliaWidgetsTest {
 
     @Test
     fun `clearVisitorData does nothing before SDK initialization`() {
-        val (engagementRepository, secureConversationsRepository) = mockClearVisitorSessionDependencies()
+        val (engagementRepository, secureConversationsRepository, clearVisitorDataUseCase) = mockClearVisitorSessionDependencies()
         whenever(gliaCore.isInitialized) doReturn false
 
         GliaWidgets.clearVisitorData()
 
         verify(engagementRepository, never()).reset()
+        verify(clearVisitorDataUseCase, never()).invoke()
         verify(secureConversationsRepository, never()).unsubscribeAndResetData()
         verify(gliaCore, never()).clearVisitorSession(any())
     }
 
     @Test
     fun `clearVisitorData never ends the engagement itself`() {
-        val (engagementRepository, _) = mockClearVisitorSessionDependencies()
+        val (engagementRepository) = mockClearVisitorSessionDependencies()
 
         GliaWidgets.clearVisitorData()
 
@@ -341,12 +344,13 @@ class GliaWidgetsTest {
     @Suppress("DEPRECATION")
     @Test
     fun `clearVisitorSession resets Widgets state and clears the Core session keeping pushes`() {
-        val (engagementRepository, secureConversationsRepository) = mockClearVisitorSessionDependencies()
+        val (engagementRepository, secureConversationsRepository, clearVisitorDataUseCase) = mockClearVisitorSessionDependencies()
 
         GliaWidgets.clearVisitorSession()
 
-        inOrder(engagementRepository, secureConversationsRepository, gliaCore) {
+        inOrder(engagementRepository, clearVisitorDataUseCase, secureConversationsRepository, gliaCore) {
             verify(engagementRepository).reset()
+            verify(clearVisitorDataUseCase).invoke()
             verify(secureConversationsRepository).unsubscribeAndResetData()
             verify(gliaCore).clearVisitorSession(false)
         }
@@ -365,13 +369,19 @@ class GliaWidgetsTest {
         Assert.assertEquals(GliaWidgetsException.Cause.INVALID_INPUT, exception.gliaCause)
     }
 
-    private fun mockClearVisitorSessionDependencies(): Pair<EngagementRepository, SecureConversationsRepository> {
+    private fun mockClearVisitorSessionDependencies(): Triple<EngagementRepository, SecureConversationsRepository, ClearVisitorDataUseCase> {
         val engagementRepository = mock<EngagementRepository>()
         val secureConversationsRepository = mock<SecureConversationsRepository>()
         whenever(repositoryFactory.engagementRepository) doReturn engagementRepository
         whenever(repositoryFactory.secureConversationsRepository) doReturn secureConversationsRepository
         whenever(gliaCore.isInitialized) doReturn true
-        return engagementRepository to secureConversationsRepository
+        val clearVisitorDataUseCase = mock<ClearVisitorDataUseCase>()
+        val useCaseFactory = mock<UseCaseFactory>()
+        Dependencies.notificationManager = mock()
+        whenever(controllerFactory.pushClickHandlerController) doReturn mock<PushClickHandlerController>()
+        whenever(useCaseFactory.createClearVisitorDataUseCase(any())) doReturn clearVisitorDataUseCase
+        Dependencies.useCaseFactory = useCaseFactory
+        return Triple(engagementRepository, secureConversationsRepository, clearVisitorDataUseCase)
     }
 
     private fun mockUninitializedCore() {

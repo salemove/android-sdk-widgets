@@ -70,6 +70,8 @@ import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCaseImpl;
 import com.glia.widgets.engagement.domain.CallDurationUseCase;
 import com.glia.widgets.engagement.domain.CheckMediaUpgradePermissionsUseCase;
 import com.glia.widgets.engagement.domain.CheckMediaUpgradePermissionsUseCaseImpl;
+import com.glia.widgets.engagement.domain.ClearVisitorDataUseCase;
+import com.glia.widgets.engagement.domain.ClearVisitorDataUseCaseImpl;
 import com.glia.widgets.engagement.domain.CurrentOperatorUseCase;
 import com.glia.widgets.engagement.domain.CurrentOperatorUseCaseImpl;
 import com.glia.widgets.engagement.domain.DeclineMediaUpgradeOfferUseCase;
@@ -145,6 +147,7 @@ import com.glia.widgets.internal.fileupload.domain.FileUploadLimitNotExceededObs
 import com.glia.widgets.internal.fileupload.domain.GetFileAttachmentsUseCase;
 import com.glia.widgets.internal.fileupload.domain.RemoveFileAttachmentUseCase;
 import com.glia.widgets.internal.fileupload.domain.SupportedUploadFileTypesUseCase;
+import com.glia.widgets.internal.notification.device.INotificationManager;
 import com.glia.widgets.internal.notification.domain.CallNotificationUseCase;
 import com.glia.widgets.internal.permissions.PermissionManager;
 import com.glia.widgets.internal.permissions.domain.IsNotificationPermissionGrantedUseCase;
@@ -826,6 +829,18 @@ public class UseCaseFactory {
             createUpdateFromCallScreenUseCase(),
             dialogController,
             getShareableLocalAttachmentUriUseCase()
+        );
+    }
+
+    @NonNull
+    public ClearVisitorDataUseCase createClearVisitorDataUseCase(INotificationManager notificationManager) {
+        return new ClearVisitorDataUseCaseImpl(
+            createResetMessageCenterUseCase(),
+            repositoryFactory.getGliaFileRepository(),
+            getShareableLocalAttachmentUriUseCase(),
+            getTakePictureUseCase(),
+            notificationManager,
+            Dependencies.imageLoader(applicationContext)
         );
     }
 

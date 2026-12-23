@@ -1,7 +1,9 @@
 package com.glia.widgets.di
 
 import android.mockk
+import android.os.Looper
 import android.unMockk
+import coil3.SingletonImageLoader
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import com.glia.widgets.Region
 import com.glia.telemetry_lib.EventAttribute
@@ -15,11 +17,15 @@ import com.glia.widgets.GliaWidgetsConfig
 import com.glia.widgets.GliaWidgetsException
 import com.glia.widgets.callbacks.OnComplete
 import com.glia.widgets.callbacks.OnError
+import com.glia.widgets.engagement.EngagementRepository
+import com.glia.widgets.engagement.domain.ClearVisitorDataUseCase
 import com.glia.widgets.helper.orNotApplicable
 import com.glia.widgets.helper.stringValue
+import com.glia.widgets.internal.notification.device.INotificationManager
 import com.glia.widgets.launcher.ConfigurationManager
 import com.glia.widgets.push.notifications.PushClickHandlerController
 import com.glia.widgets.locale.LocaleProvider
+import com.glia.widgets.view.dialog.UiComponentsDispatcher
 import io.mockk.Ordering
 import io.mockk.every
 import io.mockk.mockk
@@ -29,6 +35,8 @@ import io.mockk.verifyOrder
 import junit.framework.TestCase.assertEquals
 import org.junit.After
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.ClassRule
@@ -37,6 +45,7 @@ import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 
 @get:ClassRule
 val rule: TestRule = InstantTaskExecutorRule()
@@ -84,6 +93,46 @@ class DependenciesTest {
 
         // Dependencies is a process-wide singleton - restore the real GliaCore so the strict mock does not leak into other test classes
         Dependencies.gliaCore = GliaCoreImpl()
+    }
+
+    @Test
+    fun `destroyControllersAndResetEngagementData clears visitor data and closes the screens`() {
+        val engagementRepository = mockk<EngagementRepository>(relaxUnitFun = true)
+        val clearVisitorDataUseCase = mockk<ClearVisitorDataUseCase>(relaxUnitFun = true)
+        every { repositoryFactory.engagementRepository } returns engagementRepository
+        val notificationManager = mockk<INotificationManager>()
+        Dependencies.notificationManager = notificationManager
+        Dependencies.useCaseFactory = mockk {
+            every { createClearVisitorDataUseCase(notificationManager) } returns clearVisitorDataUseCase
+        }
+        val uiState = Dependencies.uiComponentsDispatcher.state.test()
+
+        Dependencies.destroyControllersAndResetEngagementData()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        verifyOrder {
+            engagementRepository.reset()
+            controllerFactory.destroyControllers()
+            clearVisitorDataUseCase()
+            pushClickHandlerController.clearPendingClicks()
+        }
+        assertEquals(
+            listOf(UiComponentsDispatcher.State.DismissDialog, UiComponentsDispatcher.State.FinishActivities),
+            uiState.values().map { it.value }
+        )
+        uiState.cancel()
+    }
+
+    @Test
+    fun `imageLoader returns one SDK loader with its own disk folder`() {
+        val context = RuntimeEnvironment.getApplication()
+
+        val imageLoader = Dependencies.imageLoader(context)
+
+        assertSame(imageLoader, Dependencies.imageLoader(context))
+        assertNotSame(SingletonImageLoader.get(context), imageLoader)
+        assertNotSame(SingletonImageLoader.get(context).memoryCache, imageLoader.memoryCache)
+        assertEquals(IMAGE_CACHE_DIR, imageLoader.diskCache?.directory?.name)
     }
 
     @Test

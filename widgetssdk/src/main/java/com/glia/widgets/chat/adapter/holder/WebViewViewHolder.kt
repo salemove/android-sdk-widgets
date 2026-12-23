@@ -47,6 +47,7 @@ class WebViewViewHolder @SuppressLint("SetJavaScriptEnabled") constructor(parent
     CustomCardViewHolder(
         LayoutInflater.from(parent.context).inflate(R.layout.web_view_layout, parent, false)
     ) {
+    private val cardClient: CustomCardWebViewClient = CustomCardWebViewClient(CustomCardDocument(), ::openTappedLink)
     private val webView: WebView = itemView.findViewById(R.id.web_view)
     private var responseCallback: ResponseCallback? = null
     private var mobileActionCallback: MobileActionCallback? = null
@@ -59,7 +60,7 @@ class WebViewViewHolder @SuppressLint("SetJavaScriptEnabled") constructor(parent
         webViewSettings.javaScriptCanOpenWindowsAutomatically = false
         webViewSettings.setSupportMultipleWindows(false)
         webView.addJavascriptInterface(JavaScriptInterface(), "Glia")
-        webView.webViewClient = CustomCardWebViewClient(::openTappedLink)
+        webView.webViewClient = cardClient
     }
 
     private fun openTappedLink(context: Context, uri: Uri) {
@@ -86,8 +87,7 @@ class WebViewViewHolder @SuppressLint("SetJavaScriptEnabled") constructor(parent
         val metadata = message.metadata
         if (metadata != null) {
             try {
-                val html = CustomCardHtml.withPrefix(metadata.getString(METADATA_KEY), CustomCardHtml.prefix())
-                webView.loadDataWithBaseURL("", html + JS_SCRIPT, MIME_TYPE, ENCODING, "")
+                cardClient.load(webView, metadata.getString(METADATA_KEY) + JS_SCRIPT)
             } catch (e: JSONException) {
                 e.printStackTrace()
             }
@@ -118,12 +118,10 @@ class WebViewViewHolder @SuppressLint("SetJavaScriptEnabled") constructor(parent
 
     /**
      * Companion object containing constants and utility methods for WebViewViewHolder.
-     * Provides metadata keys, MIME type, encoding, and helper functions to determine
+     * Provides metadata keys and helper functions to determine
      * if a message can be displayed using a WebView.
      */
     companion object {
-        private const val MIME_TYPE = "text/html"
-        private const val ENCODING = "UTF-8"
         private const val METADATA_KEY = "html"
         private const val JS_SCRIPT = "<script type=\"text/javascript\">" +
             "function sendResponse(text, value){Glia.response(text, value);}" +

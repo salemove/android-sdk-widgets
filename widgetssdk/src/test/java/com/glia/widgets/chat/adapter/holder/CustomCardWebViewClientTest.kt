@@ -8,17 +8,23 @@ import com.glia.widgets.helper.Logger
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class CustomCardWebViewClientTest {
 
     private lateinit var context: Context
     private lateinit var webView: WebView
     private lateinit var onLinkTapped: (Context, Uri) -> Unit
     private lateinit var client: CustomCardWebViewClient
+    private val cardDocument: CustomCardDocument = CustomCardDocument()
 
     @Before
     fun setUp() {
@@ -27,17 +33,14 @@ class CustomCardWebViewClientTest {
         webView = mockk(relaxed = true)
         every { webView.context } returns context
         onLinkTapped = mockk(relaxed = true)
-        client = CustomCardWebViewClient(onLinkTapped)
+        client = CustomCardWebViewClient(cardDocument, onLinkTapped)
     }
 
     @Test
-    fun `about navigation stays inside the card in any frame`() {
-        listOf(true, false).forEach { isForMainFrame ->
-            val request = request("about", hasGesture = true, isForMainFrame = isForMainFrame)
-
-            assertFalse("mainFrame=$isForMainFrame", client.shouldOverrideUrlLoading(webView, request))
-        }
-        verify(exactly = 0) { onLinkTapped(any(), any()) }
+    fun `about navigation is allowed in iframes only`() {
+        assertFalse(client.shouldOverrideUrlLoading(webView, request("about", hasGesture = true, isForMainFrame = false)))
+        assertTrue(client.shouldOverrideUrlLoading(webView, request("about", hasGesture = true)))
+        verifyNothingLeavesCard()
     }
 
     @Test
@@ -58,7 +61,33 @@ class CustomCardWebViewClientTest {
 
             assertTrue(scheme, client.shouldOverrideUrlLoading(webView, request))
         }
-        verify(exactly = 0) { onLinkTapped(any(), any()) }
+        verifyNothingLeavesCard()
+    }
+
+    @Test
+    fun `tapped relative link is blocked, because it points to the card itself`() {
+        val request = request("https", hasGesture = true, host = CustomCardDocument.HOST)
+
+        assertTrue(client.shouldOverrideUrlLoading(webView, request))
+        verifyNothingLeavesCard()
+    }
+
+    @Test
+    fun `main frame request for the card gets the card document`() {
+        val request = request("https", hasGesture = false, host = CustomCardDocument.HOST)
+
+        cardDocument.html = "<p>card</p>"
+
+        assertEquals("<p>card</p>", client.shouldInterceptRequest(webView, request)?.data?.reader()?.readText())
+    }
+
+    @Test
+    fun `other requests do not get the card document`() {
+        listOf(
+            request("https", hasGesture = false, host = "images.example.com"),
+            request("https", hasGesture = false, host = "images.example.com", isForMainFrame = false),
+            request("https", hasGesture = false, host = CustomCardDocument.HOST, isForMainFrame = false)
+        ).forEach { request -> assertNull(client.shouldInterceptRequest(webView, request)) }
     }
 
     @Test
@@ -68,7 +97,7 @@ class CustomCardWebViewClientTest {
 
             assertTrue(scheme, client.shouldOverrideUrlLoading(webView, request))
         }
-        verify(exactly = 0) { onLinkTapped(any(), any()) }
+        verifyNothingLeavesCard()
     }
 
     @Test
@@ -76,7 +105,7 @@ class CustomCardWebViewClientTest {
         val request = request("https", hasGesture = false)
 
         assertTrue(client.shouldOverrideUrlLoading(webView, request))
-        verify(exactly = 0) { onLinkTapped(any(), any()) }
+        verifyNothingLeavesCard()
     }
 
     @Test
@@ -84,7 +113,7 @@ class CustomCardWebViewClientTest {
         val request = request("https", hasGesture = true, isRedirect = true)
 
         assertTrue(client.shouldOverrideUrlLoading(webView, request))
-        verify(exactly = 0) { onLinkTapped(any(), any()) }
+        verifyNothingLeavesCard()
     }
 
     @Test
@@ -92,6 +121,10 @@ class CustomCardWebViewClientTest {
         val request = request(null, hasGesture = true)
 
         assertTrue(client.shouldOverrideUrlLoading(webView, request))
+        verifyNothingLeavesCard()
+    }
+
+    private fun verifyNothingLeavesCard() {
         verify(exactly = 0) { onLinkTapped(any(), any()) }
     }
 
@@ -99,9 +132,13 @@ class CustomCardWebViewClientTest {
         scheme: String?,
         hasGesture: Boolean,
         isRedirect: Boolean = false,
-        isForMainFrame: Boolean = true
+        isForMainFrame: Boolean = true,
+        host: String = "example.com"
     ): WebResourceRequest {
-        val uri: Uri = mockk { every { this@mockk.scheme } returns scheme }
+        val uri: Uri = mockk {
+            every { this@mockk.scheme } returns scheme
+            every { this@mockk.host } returns host
+        }
         return mockk {
             every { url } returns uri
             every { hasGesture() } returns hasGesture

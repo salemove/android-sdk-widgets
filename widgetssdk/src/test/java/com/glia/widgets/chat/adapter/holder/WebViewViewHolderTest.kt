@@ -1,10 +1,16 @@
 package com.glia.widgets.chat.adapter.holder
 
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
 import com.glia.widgets.R
 import com.glia.widgets.chat.adapter.CustomCardMessage
+import com.glia.widgets.helper.Logger
+import io.mockk.every
+import io.mockk.mockk
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,6 +28,7 @@ class WebViewViewHolderTest {
 
     @Before
     fun setUp() {
+        Logger.setIsDebug(false)
         holder = WebViewViewHolder(FrameLayout(ApplicationProvider.getApplicationContext()))
         webView = holder.itemView.findViewById(R.id.web_view)
     }
@@ -30,6 +37,11 @@ class WebViewViewHolderTest {
     fun `card WebView cannot access local files or content providers`() {
         assertFalse(webView.settings.allowFileAccess)
         assertFalse(webView.settings.allowContentAccess)
+    }
+
+    @Test
+    fun `card WebView runs scripts, which the calls need`() {
+        assertTrue(webView.settings.javaScriptEnabled)
     }
 
     @Test
@@ -44,18 +56,28 @@ class WebViewViewHolderTest {
     }
 
     @Test
-    fun `bind loads the content security policy ahead of the card HTML`() {
-        val cardHtml = "<p>hi</p>"
+    fun `bind serves the card HTML followed by the call functions`() {
+        val html = boundResponse(holder).data.readBytes().toString(Charsets.UTF_8)
 
-        holder.bind(message(cardHtml)) { _, _ -> }
+        assertTrue(html.startsWith("$CARD_HTML<script"))
+        assertTrue(html.contains("function sendResponse"))
+    }
 
-        val loaded = requireNotNull(shadowOf(webView).lastLoadDataWithBaseURL).data
-        val cspIndex = loaded.indexOf("http-equiv=\"Content-Security-Policy\"")
-        val cardIndex = loaded.indexOf(cardHtml)
-        assertTrue(cspIndex >= 0)
-        assertTrue(cardIndex > cspIndex)
+    /** Binds a card and answers the request the WebView then makes for it. */
+    private fun boundResponse(holder: CustomCardViewHolder): WebResourceResponse {
+        holder.bind(message(CARD_HTML)) { _, _ -> }
+        val webView = holder.itemView as WebView
+        val request = mockk<WebResourceRequest> {
+            every { url } returns Uri.parse(shadowOf(webView).lastLoadedUrl)
+            every { isForMainFrame } returns true
+        }
+        return requireNotNull(shadowOf(webView).webViewClient.shouldInterceptRequest(webView, request))
     }
 
     private fun message(html: String): CustomCardMessage =
         CustomCardMessage(id = "id", metadata = JSONObject().put("html", html), selectedOption = null)
+
+    private companion object {
+        const val CARD_HTML: String = "<p>hi</p>"
+    }
 }

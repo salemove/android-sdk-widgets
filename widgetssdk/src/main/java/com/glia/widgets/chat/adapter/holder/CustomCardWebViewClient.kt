@@ -3,30 +3,44 @@ package com.glia.widgets.chat.adapter.holder
 import android.content.Context
 import android.net.Uri
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.TAG
 
 /**
- * Lets a custom card leave the app only on a visitor tap of an `http`, `https`, `tel` or `mailto` link.
+ * Loads custom cards into the WebView, and keeps each card inside it.
+ *
+ * A card can leave the app only on a visitor tap of an `http`, `https`, `tel` or `mailto` link.
  *
  * Neither the card's own document nor its iframes ever navigate. Script-initiated navigation,
- * redirects and every other scheme are ignored. `about:` navigation stays inside the card so
- * fragment links scroll and `srcdoc` iframes render.
+ * redirects and every other scheme are ignored. Only iframes may load `about:` pages, so `srcdoc` works.
  */
 internal class CustomCardWebViewClient(
+    private val cardDocument: CustomCardDocument,
     private val onLinkTapped: (context: Context, uri: Uri) -> Unit
 ) : WebViewClient() {
+
+    fun load(view: WebView, html: String) {
+        cardDocument.html = html
+        view.loadUrl("https://${CustomCardDocument.HOST}/")
+    }
+
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+        if (request.isForMainFrame && request.url.host == CustomCardDocument.HOST) cardDocument.response() else null
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val scheme = request.url.scheme?.lowercase()
 
-        // about:blank, about:srcdoc and fragment links stay inside the card, as on iOS.
-        if (scheme == SCHEME_ABOUT) return false
+        if (scheme == SCHEME_ABOUT && !request.isForMainFrame) return false
+
+        // Relative links resolve against the card's own URL, which leads nowhere outside the card.
+        val isRelativeLink = request.url.host == CustomCardDocument.HOST
 
         val opensExternally = request.isForMainFrame &&
             scheme in EXTERNAL_SCHEMES &&
+            !isRelativeLink &&
             request.hasGesture() &&
             !request.isRedirect
 

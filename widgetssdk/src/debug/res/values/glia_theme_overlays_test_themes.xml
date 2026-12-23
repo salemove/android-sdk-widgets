@@ -28,6 +28,11 @@
     <style name="Test.Glia.Legacy.Overlay" parent="ThemeOverlay.Glia.Chat">
         <item name="gliaBrandPrimaryColor">@color/glia_test_legacy_brand</item>
         <item name="gliaIconAppBarBack">@drawable/glia_test_legacy_icon</item>
+        <!-- Unused by the SDK. Set here so the build fails if one of them is removed again. -->
+        <item name="gliaIconCallVisualizer">@drawable/glia_test_legacy_icon</item>
+        <item name="gliaIconCallVisualizerTintColor">@color/glia_test_legacy_brand</item>
+        <item name="gliaBotActionButtonSelectedBackgroundColor">@color/glia_test_legacy_brand</item>
+        <item name="gliaBotActionButtonSelectedTextColor">@color/glia_test_legacy_brand</item>
     </style>
 
     <!-- A `gliaChatStyle` style that declares no `materialThemeOverlay` at all. -->

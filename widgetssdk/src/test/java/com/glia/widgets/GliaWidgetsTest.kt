@@ -377,7 +377,9 @@ class GliaWidgetsTest {
         whenever(gliaCore.isInitialized) doReturn true
         val clearVisitorDataUseCase = mock<ClearVisitorDataUseCase>()
         val useCaseFactory = mock<UseCaseFactory>()
-        whenever(useCaseFactory.createClearVisitorDataUseCase()) doReturn clearVisitorDataUseCase
+        Dependencies.notificationManager = mock()
+        whenever(controllerFactory.pushClickHandlerController) doReturn mock<PushClickHandlerController>()
+        whenever(useCaseFactory.createClearVisitorDataUseCase(any())) doReturn clearVisitorDataUseCase
         Dependencies.useCaseFactory = useCaseFactory
         return Triple(engagementRepository, secureConversationsRepository, clearVisitorDataUseCase)
     }

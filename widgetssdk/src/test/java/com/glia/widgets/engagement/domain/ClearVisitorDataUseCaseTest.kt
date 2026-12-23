@@ -9,6 +9,7 @@ import com.glia.widgets.internal.fileupload.FileAttachmentRepository
 import com.glia.widgets.internal.fileupload.FileAttachmentRepositoryImpl
 import com.glia.widgets.internal.fileupload.domain.GetShareableLocalAttachmentUriUseCase
 import com.glia.widgets.internal.fileupload.model.LocalAttachment
+import com.glia.widgets.internal.notification.device.INotificationManager
 import com.glia.widgets.internal.secureconversations.SendMessageRepository
 import com.glia.widgets.internal.secureconversations.domain.ResetMessageCenterUseCase
 import io.mockk.every
@@ -25,6 +26,7 @@ internal class ClearVisitorDataUseCaseTest {
     private lateinit var sendMessageRepository: SendMessageRepository
     private lateinit var gliaFileRepository: GliaFileRepository
     private lateinit var getShareableLocalAttachmentUriUseCase: GetShareableLocalAttachmentUriUseCase
+    private lateinit var notificationManager: INotificationManager
     private lateinit var useCase: ClearVisitorDataUseCase
 
     @Before
@@ -36,10 +38,12 @@ internal class ClearVisitorDataUseCaseTest {
         getShareableLocalAttachmentUriUseCase = mockk {
             every { clearCache() } returns Completable.complete()
         }
+        notificationManager = mockk(relaxUnitFun = true)
         useCase = ClearVisitorDataUseCaseImpl(
             resetMessageCenterUseCase = ResetMessageCenterUseCase(fileAttachmentRepository, sendMessageRepository),
             gliaFileRepository = gliaFileRepository,
-            getShareableLocalAttachmentUriUseCase = getShareableLocalAttachmentUriUseCase
+            getShareableLocalAttachmentUriUseCase = getShareableLocalAttachmentUriUseCase,
+            notificationManager = notificationManager
         )
     }
 
@@ -66,6 +70,13 @@ internal class ClearVisitorDataUseCaseTest {
 
         verify(exactly = 1) { gliaFileRepository.clearImageCache() }
         verify(exactly = 1) { getShareableLocalAttachmentUriUseCase.clearCache() }
+    }
+
+    @Test
+    fun `invoke removes message notifications`() {
+        useCase()
+
+        verify(exactly = 1) { notificationManager.removeMessageNotifications() }
     }
 
     @Test

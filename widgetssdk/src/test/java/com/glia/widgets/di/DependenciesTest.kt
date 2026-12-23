@@ -20,6 +20,7 @@ import com.glia.widgets.engagement.EngagementRepository
 import com.glia.widgets.engagement.domain.ClearVisitorDataUseCase
 import com.glia.widgets.helper.orNotApplicable
 import com.glia.widgets.helper.stringValue
+import com.glia.widgets.internal.notification.device.INotificationManager
 import com.glia.widgets.launcher.ConfigurationManager
 import com.glia.widgets.push.notifications.PushClickHandlerController
 import com.glia.widgets.locale.LocaleProvider
@@ -96,8 +97,10 @@ class DependenciesTest {
         val engagementRepository = mockk<EngagementRepository>(relaxUnitFun = true)
         val clearVisitorDataUseCase = mockk<ClearVisitorDataUseCase>(relaxUnitFun = true)
         every { repositoryFactory.engagementRepository } returns engagementRepository
+        val notificationManager = mockk<INotificationManager>()
+        Dependencies.notificationManager = notificationManager
         Dependencies.useCaseFactory = mockk {
-            every { createClearVisitorDataUseCase() } returns clearVisitorDataUseCase
+            every { createClearVisitorDataUseCase(notificationManager) } returns clearVisitorDataUseCase
         }
         val uiState = Dependencies.uiComponentsDispatcher.state.test()
 
@@ -108,6 +111,7 @@ class DependenciesTest {
             engagementRepository.reset()
             controllerFactory.destroyControllers()
             clearVisitorDataUseCase()
+            pushClickHandlerController.clearPendingClicks()
         }
         assertEquals(
             listOf(UiComponentsDispatcher.State.DismissDialog, UiComponentsDispatcher.State.FinishActivities),

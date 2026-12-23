@@ -147,6 +147,7 @@ import com.glia.widgets.internal.fileupload.domain.FileUploadLimitNotExceededObs
 import com.glia.widgets.internal.fileupload.domain.GetFileAttachmentsUseCase;
 import com.glia.widgets.internal.fileupload.domain.RemoveFileAttachmentUseCase;
 import com.glia.widgets.internal.fileupload.domain.SupportedUploadFileTypesUseCase;
+import com.glia.widgets.internal.notification.device.INotificationManager;
 import com.glia.widgets.internal.notification.domain.CallNotificationUseCase;
 import com.glia.widgets.internal.permissions.PermissionManager;
 import com.glia.widgets.internal.permissions.domain.IsNotificationPermissionGrantedUseCase;
@@ -832,11 +833,12 @@ public class UseCaseFactory {
     }
 
     @NonNull
-    public ClearVisitorDataUseCase createClearVisitorDataUseCase() {
+    public ClearVisitorDataUseCase createClearVisitorDataUseCase(INotificationManager notificationManager) {
         return new ClearVisitorDataUseCaseImpl(
             createResetMessageCenterUseCase(),
             repositoryFactory.getGliaFileRepository(),
-            getShareableLocalAttachmentUriUseCase()
+            getShareableLocalAttachmentUriUseCase(),
+            notificationManager
         );
     }
 

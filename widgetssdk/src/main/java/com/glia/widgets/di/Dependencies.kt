@@ -85,7 +85,8 @@ internal object Dependencies {
     @JvmStatic
     lateinit var controllerFactory: ControllerFactory
         @VisibleForTesting set
-    private lateinit var notificationManager: INotificationManager
+    lateinit var notificationManager: INotificationManager
+        @VisibleForTesting set
 
     @JvmStatic
     lateinit var callVisualizerManager: CallVisualizerManager
@@ -394,7 +395,8 @@ internal object Dependencies {
         repositoryFactory.engagementRepository.reset()
 
         destroyControllers()
-        useCaseFactory.createClearVisitorDataUseCase().invoke()
+        useCaseFactory.createClearVisitorDataUseCase(notificationManager).invoke()
+        controllerFactory.pushClickHandlerController.clearPendingClicks()
         //This function is called when the clear visitor session or de-authenticate is called
         //so these are the cases, where potentially the dialog can be shown
         uiComponentsDispatcher.dismissDialog()

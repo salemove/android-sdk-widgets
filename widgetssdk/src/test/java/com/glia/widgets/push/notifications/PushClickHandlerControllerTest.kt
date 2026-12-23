@@ -472,6 +472,62 @@ class PushClickHandlerControllerTest {
 
     // endregion
 
+    // region clearPendingClicks
+
+    @Test
+    fun `clearPendingClicks drops the clicks waiting for authentication`() {
+        every { isAuthenticatedUseCase() } returns false
+        every { isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement } returns false
+        pushClickHandlerController.handlePushClick("queueId", "visitorId")
+        pushClickHandlerController.handlePushNotificationClick(pushBundle(CorePushType.QUEUED_MESSAGE))
+
+        pushClickHandlerController.clearPendingClicks()
+        every { isAuthenticatedUseCase() } returns true
+        pushClickHandlerController.onAuthenticationAttempt()
+
+        verify(exactly = 0) { gliaCore.getCurrentVisitor(any()) }
+        verify(exactly = 0) { uiComponentsDispatcher.launchChatScreen(any()) }
+    }
+
+    @Test
+    fun `clearPendingClicks drops the click waiting for initialization`() {
+        every { gliaCore.isInitialized } returns false
+        every { isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement } returns true
+        pushClickHandlerController.handlePushNotificationClick(pushBundle(CorePushType.CHAT_MESSAGE))
+
+        pushClickHandlerController.clearPendingClicks()
+        pushClickHandlerController.onSdkInitialized()
+
+        verify(exactly = 0) { uiComponentsDispatcher.launchChatScreen(any()) }
+    }
+
+    @Test
+    fun `clearPendingClicks stops waiting for the engagement`() {
+        every { isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement } returns false
+        val engagementState = BehaviorProcessor.createDefault<State>(State.NoEngagement)
+        every { engagementStateUseCase() } returns engagementState
+        pushClickHandlerController.handlePushNotificationClick(pushBundle(CorePushType.CHAT_MESSAGE))
+
+        pushClickHandlerController.clearPendingClicks()
+        engagementState.onNext(State.EngagementStarted(false))
+
+        verify(exactly = 0) { uiComponentsDispatcher.launchChatScreen(any()) }
+    }
+
+    @Test
+    fun `clearPendingClicks keeps ignoring a notification that is already handled`() {
+        every { isQueueingOrLiveEngagementUseCase.hasOngoingLiveEngagement } returns true
+        val bundle = pushBundle(CorePushType.CHAT_MESSAGE, messageId = "0:1")
+        pushClickHandlerController.handlePushNotificationClick(bundle)
+
+        pushClickHandlerController.clearPendingClicks()
+        pushClickHandlerController.handlePushNotificationClick(bundle)
+
+        verify(exactly = 1) { uiComponentsDispatcher.launchChatScreen(any()) }
+    }
+
+    // endregion
+
     // region handlePushNotificationClick - idempotency
 
     @Test

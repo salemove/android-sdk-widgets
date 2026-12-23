@@ -5,6 +5,7 @@ import com.glia.widgets.filepreview.data.GliaFileRepository
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.TAG
 import com.glia.widgets.internal.fileupload.domain.GetShareableLocalAttachmentUriUseCase
+import com.glia.widgets.internal.notification.device.INotificationManager
 import com.glia.widgets.internal.secureconversations.domain.ResetMessageCenterUseCase
 
 /**
@@ -17,12 +18,15 @@ internal interface ClearVisitorDataUseCase {
 internal class ClearVisitorDataUseCaseImpl(
     private val resetMessageCenterUseCase: ResetMessageCenterUseCase,
     private val gliaFileRepository: GliaFileRepository,
-    private val getShareableLocalAttachmentUriUseCase: GetShareableLocalAttachmentUriUseCase
+    private val getShareableLocalAttachmentUriUseCase: GetShareableLocalAttachmentUriUseCase,
+    private val notificationManager: INotificationManager
 ) : ClearVisitorDataUseCase {
     @SuppressLint("CheckResult")
     override fun invoke() {
         // Unsent attachments are shared by the chat and Message Center, so this clears both
         resetMessageCenterUseCase()
+        // Message notifications show the message text
+        notificationManager.removeMessageNotifications()
         gliaFileRepository.clearImageCache()
         getShareableLocalAttachmentUriUseCase.clearCache().subscribe({}, {
             Logger.w(TAG, "Failed to clear shared attachments cache: ${it.javaClass.simpleName}")

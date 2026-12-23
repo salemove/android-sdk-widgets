@@ -16,6 +16,7 @@ import io.mockk.mockk
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -28,6 +29,8 @@ class WebViewViewHolderTest {
 
     private lateinit var holder: WebViewViewHolder
     private lateinit var webView: WebView
+    private val responses: MutableList<Pair<String, String>> = mutableListOf()
+    private val actions: MutableList<String> = mutableListOf()
 
     @Before
     fun setUp() {
@@ -59,11 +62,16 @@ class WebViewViewHolderTest {
     }
 
     @Test
-    fun `bind serves the card HTML followed by the call functions`() {
-        val html = boundResponse(holder).data.readBytes().toString(Charsets.UTF_8)
+    fun `card script gets no JavaScript interface, which would work without visitor input`() {
+        assertNull(shadowOf(webView).getJavascriptInterface("Glia"))
+    }
 
-        assertTrue(html.startsWith("$CARD_HTML<script"))
-        assertTrue(html.contains("function sendResponse"))
+    @Test
+    fun `bind serves the card HTML followed by the call functions`() {
+        val response = boundResponse(holder)
+
+        assertEquals(CARD_HTML + CustomCardEvent.SCRIPT, response.data.readBytes().toString(Charsets.UTF_8))
+        assertEquals(CustomCardDocument(emptyList()).response().responseHeaders, response.responseHeaders)
     }
 
     @Test
@@ -75,6 +83,59 @@ class WebViewViewHolderTest {
             .onCreateViewHolder(parent, LayoutInflater.from(parent.context), WebViewCardAdapter.WEB_VIEW_TYPE)
 
         assertEquals(CustomCardDocument(hosts).response().responseHeaders, boundResponse(holder).responseHeaders)
+    }
+
+    @Test
+    fun `response event on visitor input reaches only the response callback`() {
+        send("response/OK/ok_value", hasGesture = true)
+
+        assertEquals(listOf("OK" to "ok_value"), responses)
+        assertEquals(emptyList<String>(), actions)
+    }
+
+    @Test
+    fun `action event on visitor input reaches only the action callback`() {
+        send("action/open", hasGesture = true)
+
+        assertEquals(listOf("open"), actions)
+        assertEquals(emptyList<Pair<String, String>>(), responses)
+    }
+
+    @Test
+    fun `events without visitor input and malformed events reach no callback`() {
+        send("response/OK/ok_value", hasGesture = false)
+        send("action/open", hasGesture = false)
+        send("response/OK", hasGesture = true)
+
+        assertEquals(emptyList<Pair<String, String>>(), responses)
+        assertEquals(emptyList<String>(), actions)
+    }
+
+    @Test
+    fun `action callback that throws does not crash the app`() {
+        send("action/open", hasGesture = true) {
+            actions += it
+            error("unexpected action")
+        }
+
+        assertEquals(listOf("open"), actions)
+    }
+
+    private fun send(
+        event: String,
+        hasGesture: Boolean,
+        onAction: WebViewViewHolder.MobileActionCallback = WebViewViewHolder.MobileActionCallback { actions += it }
+    ) {
+        val request = mockk<WebResourceRequest> {
+            every { url } returns Uri.parse("${CustomCardEvent.SCHEME}:$event")
+            every { hasGesture() } returns hasGesture
+            every { isRedirect } returns false
+            every { isForMainFrame } returns true
+        }
+        holder.setMobileActionCallback(onAction)
+        holder.bind(message(CARD_HTML)) { text, value -> responses += text to value }
+        shadowOf(webView).webViewClient.onPageStarted(webView, shadowOf(webView).lastLoadedUrl, null)
+        shadowOf(webView).webViewClient.shouldOverrideUrlLoading(webView, request)
     }
 
     /** Binds a card and answers the request the WebView then makes for it. */

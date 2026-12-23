@@ -1,6 +1,7 @@
 package com.glia.widgets.engagement.domain
 
 import android.annotation.SuppressLint
+import com.glia.widgets.chat.domain.TakePictureUseCase
 import com.glia.widgets.filepreview.data.GliaFileRepository
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.helper.TAG
@@ -19,6 +20,7 @@ internal class ClearVisitorDataUseCaseImpl(
     private val resetMessageCenterUseCase: ResetMessageCenterUseCase,
     private val gliaFileRepository: GliaFileRepository,
     private val getShareableLocalAttachmentUriUseCase: GetShareableLocalAttachmentUriUseCase,
+    private val takePictureUseCase: TakePictureUseCase,
     private val notificationManager: INotificationManager
 ) : ClearVisitorDataUseCase {
     @SuppressLint("CheckResult")
@@ -30,6 +32,9 @@ internal class ClearVisitorDataUseCaseImpl(
         gliaFileRepository.clearImageCache()
         getShareableLocalAttachmentUriUseCase.clearCache().subscribe({}, {
             Logger.w(TAG, "Failed to clear shared attachments cache: ${it.javaClass.simpleName}")
+        })
+        takePictureUseCase.deleteAll().subscribe({}, {
+            Logger.w(TAG, "Failed to delete camera photos: ${it.javaClass.simpleName}")
         })
     }
 }

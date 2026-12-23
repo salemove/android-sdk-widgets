@@ -3,6 +3,7 @@ package com.glia.widgets.engagement.domain
 import android.mock
 import android.net.Uri
 import android.unMock
+import com.glia.widgets.chat.domain.TakePictureUseCase
 import com.glia.widgets.filepreview.data.GliaFileRepository
 import com.glia.widgets.helper.Logger
 import com.glia.widgets.internal.fileupload.FileAttachmentRepository
@@ -18,6 +19,7 @@ import io.mockk.verify
 import io.reactivex.rxjava3.core.Completable
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -26,6 +28,7 @@ internal class ClearVisitorDataUseCaseTest {
     private lateinit var sendMessageRepository: SendMessageRepository
     private lateinit var gliaFileRepository: GliaFileRepository
     private lateinit var getShareableLocalAttachmentUriUseCase: GetShareableLocalAttachmentUriUseCase
+    private lateinit var takePictureUseCase: TakePictureUseCase
     private lateinit var notificationManager: INotificationManager
     private lateinit var useCase: ClearVisitorDataUseCase
 
@@ -38,11 +41,15 @@ internal class ClearVisitorDataUseCaseTest {
         getShareableLocalAttachmentUriUseCase = mockk {
             every { clearCache() } returns Completable.complete()
         }
+        takePictureUseCase = mockk {
+            every { deleteAll() } returns Completable.complete()
+        }
         notificationManager = mockk(relaxUnitFun = true)
         useCase = ClearVisitorDataUseCaseImpl(
             resetMessageCenterUseCase = ResetMessageCenterUseCase(fileAttachmentRepository, sendMessageRepository),
             gliaFileRepository = gliaFileRepository,
             getShareableLocalAttachmentUriUseCase = getShareableLocalAttachmentUriUseCase,
+            takePictureUseCase = takePictureUseCase,
             notificationManager = notificationManager
         )
     }
@@ -77,6 +84,26 @@ internal class ClearVisitorDataUseCaseTest {
         useCase()
 
         verify(exactly = 1) { notificationManager.removeMessageNotifications() }
+    }
+
+    @Test
+    fun `invoke deletes camera photos even when clearing shared attachment copies fails`() {
+        var deleted = false
+        every { getShareableLocalAttachmentUriUseCase.clearCache() } returns Completable.error(RuntimeException())
+        every { takePictureUseCase.deleteAll() } returns Completable.fromAction { deleted = true }
+
+        useCase()
+
+        assertTrue(deleted)
+    }
+
+    @Test
+    fun `invoke only logs when deleting camera photos fails`() {
+        every { takePictureUseCase.deleteAll() } returns Completable.error(RuntimeException("/private/path"))
+
+        useCase()
+
+        verify(exactly = 1) { Logger.w(any(), match { it.contains("RuntimeException") && !it.contains("/private/path") }) }
     }
 
     @Test

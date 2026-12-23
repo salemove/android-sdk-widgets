@@ -838,6 +838,7 @@ public class UseCaseFactory {
             createResetMessageCenterUseCase(),
             repositoryFactory.getGliaFileRepository(),
             getShareableLocalAttachmentUriUseCase(),
+            getTakePictureUseCase(),
             notificationManager
         );
     }

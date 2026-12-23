@@ -95,6 +95,15 @@
     <attr name="whiteLabel" format="boolean" />
     <attr name="gliaAlertDialogButtonUseVerticalAlignment" format="boolean" />
 
+    <!--
+        @deprecated These four have no effect, and had none in 4.0.0 either. They stay declared because
+        an app that sets one of them would not build without the declaration.
+    -->
+    <attr name="gliaIconCallVisualizer" format="reference" />
+    <attr name="gliaIconCallVisualizerTintColor" format="reference" />
+    <attr name="gliaBotActionButtonSelectedBackgroundColor" format="reference" />
+    <attr name="gliaBotActionButtonSelectedTextColor" format="reference" />
+
     <!-- Styleable components -->
     <!-- {@deprecated For internal use only} -->
     <attr name="gliaHeaderEndButtonStyle" format="reference" />

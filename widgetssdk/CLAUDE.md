@@ -31,7 +31,7 @@ See [root CLAUDE.md](../CLAUDE.md) for project-wide architecture, MVP pattern, D
 - Dokka task wired into Maven publishing is `dokkaGeneratePublicationJavadoc` (Dokka V2). The `dokkaHtml` task does not exist in this project.
 
 ## Anti-Patterns
-- **Do not add ProGuard rules to `consumer-rules.pro` without explicit review.** Rules there ship to every integrator and affect their whole-app shrinking pass. Internal keep rules belong in `proguard-rules.pro`. Evidence: `consumer-rules.pro` currently has only `GliaFileProvider` and `WebViewViewHolder$JavaScriptInterface` entries.
+- **Do not add ProGuard rules to `consumer-rules.pro` without explicit review.** Rules there ship to every integrator and affect their whole-app shrinking pass. Internal keep rules belong in `proguard-rules.pro`. Evidence: `consumer-rules.pro` currently has only a `GliaFileProvider` entry.
 - **Do not register a new Activity in the manifest without reviewing all `ActivityLifecycleCallbacks` watchers registered in `Dependencies.onAppCreate`.** Activities are an implicit UI coordination bus; a new singleTask activity can silently disrupt lifecycle sequencing across the engagement flow.
 - **Do not add a new public API without tagging internal Java classes with `@hide` Javadoc.** Dokka publishes anything without `@hide`; unintended classes appear in the public Javadoc JAR shipped to Maven Central. Evidence: `InitializationProvider.kt` uses `@hide`.
 - **Do not run tests against the `snapshot` build variant expecting results.** The `snapshot` variant excludes `src/test/java` — it returns zero tests. Always use `testDebug` or `testRelease`. Evidence: `build.gradle` sourceSets

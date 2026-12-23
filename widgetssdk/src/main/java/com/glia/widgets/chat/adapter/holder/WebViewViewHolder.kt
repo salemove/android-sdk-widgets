@@ -5,7 +5,6 @@ import android.content.Context
 import android.net.Uri
 import android.view.LayoutInflater
 import android.view.ViewGroup
-import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import com.glia.widgets.R
 import com.glia.widgets.chat.adapter.CustomCardMessage
@@ -39,14 +38,34 @@ import org.json.JSONException
  * " }
  * }<pre/>
  * <p>
- * The card leaves the app only when the visitor taps an `http`, `https`, `tel` or `mailto` link.
- * Script-initiated navigation, iframes other than `about:srcdoc`, and form submissions are blocked.
+ * The card can open an `http`, `https`, `tel` or `mailto` link outside the app, but only on visitor input. Card script
+ * chooses the link, so it can contain what the visitor entered. Other navigation, iframes other than `about:srcdoc`,
+ * and form submissions are blocked.
+ * <p>
+ * `sendResponse` and `callMobileAction` work only after visitor input in the card: a tap, a key press, a dropdown choice
+ * or a screen reader click. Each input allows one call or one opened link, within about 5 seconds. Other calls are
+ * ignored. A date or time picker does not count as input when the visitor picks a value, so send the value from a
+ * button instead of `onchange`. Iframes cannot use these functions or read the card.
+ * <p>
+ * Only inline scripts, inline styles and `data:` images work. Everything else is blocked, `data:` fonts and `eval` too.
+ * Pass `allowedHosts` to let cards load images from your own hosts and send requests to them.
+ * Card script can send anything the visitor enters in the card to an allowed host, so allow only hosts that you control.
+ * <p>
+ * Android System WebView older than 152 cannot block WebRTC, `preconnect` and `dns-prefetch`. There, card script
+ * can still send data to any host that way.
+ * @param parent the view group the card is added to.
+ * @param allowedHosts exact host names, for example `images.example.com`. They are reached over HTTPS on the default
+ * port only. Subdomains are not included. Values with a scheme, port, path or wildcard are ignored.
  * @see CustomCardViewHolder
 </pre> */
-class WebViewViewHolder @SuppressLint("SetJavaScriptEnabled") constructor(parent: ViewGroup) :
-    CustomCardViewHolder(
-        LayoutInflater.from(parent.context).inflate(R.layout.web_view_layout, parent, false)
-    ) {
+class WebViewViewHolder @SuppressLint("SetJavaScriptEnabled") @JvmOverloads constructor(
+    parent: ViewGroup,
+    allowedHosts: List<String> = emptyList()
+) : CustomCardViewHolder(
+    LayoutInflater.from(parent.context).inflate(R.layout.web_view_layout, parent, false)
+) {
+    private val cardClient: CustomCardWebViewClient =
+        CustomCardWebViewClient(CustomCardDocument(allowedHosts), ::openTappedLink, ::handleCardEvent)
     private val webView: WebView = itemView.findViewById(R.id.web_view)
     private var responseCallback: ResponseCallback? = null
     private var mobileActionCallback: MobileActionCallback? = null
@@ -58,13 +77,30 @@ class WebViewViewHolder @SuppressLint("SetJavaScriptEnabled") constructor(parent
         webViewSettings.allowContentAccess = false
         webViewSettings.javaScriptCanOpenWindowsAutomatically = false
         webViewSettings.setSupportMultipleWindows(false)
-        webView.addJavascriptInterface(JavaScriptInterface(), "Glia")
-        webView.webViewClient = CustomCardWebViewClient(::openTappedLink)
+        webView.webViewClient = cardClient
     }
 
     private fun openTappedLink(context: Context, uri: Uri) {
         Dependencies.activityLauncher.launchUri(context, uri) {
             Logger.w(TAG, "No app to open the tapped custom card link", mapOf("scheme" to (uri.scheme ?: "none")))
+        }
+    }
+
+    private fun handleCardEvent(uri: Uri) {
+        when (val event = CustomCardEvent.parse(uri)) {
+            is CustomCardEvent.Response -> responseCallback?.sendResponse(event.text, event.value)
+            is CustomCardEvent.Action -> runMobileAction(event.action)
+            null -> Logger.w(TAG, "Ignored a malformed custom card event")
+        }
+    }
+
+    // The card chooses the action, so an action the callback cannot handle must not crash the app.
+    private fun runMobileAction(action: String) {
+        try {
+            mobileActionCallback?.onMobileAction(action)
+        } catch (e: Exception) {
+            // Never log the message: it can contain the action, which comes from the card.
+            Logger.w(TAG, "Custom card action callback failed", mapOf("error" to e.javaClass.simpleName))
         }
     }
 
@@ -86,49 +122,31 @@ class WebViewViewHolder @SuppressLint("SetJavaScriptEnabled") constructor(parent
         val metadata = message.metadata
         if (metadata != null) {
             try {
-                val html = CustomCardHtml.withPrefix(metadata.getString(METADATA_KEY), CustomCardHtml.prefix())
-                webView.loadDataWithBaseURL("", html + JS_SCRIPT, MIME_TYPE, ENCODING, "")
+                cardClient.load(webView, metadata.getString(METADATA_KEY) + CustomCardEvent.SCRIPT)
             } catch (e: JSONException) {
                 e.printStackTrace()
             }
         }
     }
 
-    private inner class JavaScriptInterface {
-        @JavascriptInterface
-        fun response(text: String, value: String) {
-            responseCallback?.sendResponse(text, value)
-        }
-
-        @JavascriptInterface
-        fun action(action: String) {
-            mobileActionCallback?.onMobileAction(action)
-        }
-    }
-
     /**
-     * Allows sending the action from a custom card.
+     * Allows sending the action from a custom card. Called on the main thread.
      */
     fun interface MobileActionCallback {
         /**
-         * @param action the value of an action.
+         * @param action the value of an action. It comes from the card HTML, so treat it as untrusted input: compare it
+         * with the actions you expect, and never open it as a URL unchecked.
          */
         fun onMobileAction(action: String)
     }
 
     /**
      * Companion object containing constants and utility methods for WebViewViewHolder.
-     * Provides metadata keys, MIME type, encoding, and helper functions to determine
+     * Provides metadata keys and helper functions to determine
      * if a message can be displayed using a WebView.
      */
     companion object {
-        private const val MIME_TYPE = "text/html"
-        private const val ENCODING = "UTF-8"
         private const val METADATA_KEY = "html"
-        private const val JS_SCRIPT = "<script type=\"text/javascript\">" +
-            "function sendResponse(text, value){Glia.response(text, value);}" +
-            "function callMobileAction(action){Glia.action(action);}" +
-            "</script>"
 
         /**
          * Allows checking if the message can be displayed using [WebViewViewHolder].

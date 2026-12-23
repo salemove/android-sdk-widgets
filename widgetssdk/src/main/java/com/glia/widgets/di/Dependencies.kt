@@ -393,6 +393,7 @@ internal object Dependencies {
         repositoryFactory.engagementRepository.reset()
 
         destroyControllers()
+        useCaseFactory.createClearVisitorDataUseCase().invoke()
         //This function is called when the clear visitor session or de-authenticate is called
         //so these are the cases, where potentially the dialog can be shown
         uiComponentsDispatcher.dismissDialog()

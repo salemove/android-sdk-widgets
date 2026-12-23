@@ -70,6 +70,8 @@ import com.glia.widgets.engagement.domain.AcceptMediaUpgradeOfferUseCaseImpl;
 import com.glia.widgets.engagement.domain.CallDurationUseCase;
 import com.glia.widgets.engagement.domain.CheckMediaUpgradePermissionsUseCase;
 import com.glia.widgets.engagement.domain.CheckMediaUpgradePermissionsUseCaseImpl;
+import com.glia.widgets.engagement.domain.ClearVisitorDataUseCase;
+import com.glia.widgets.engagement.domain.ClearVisitorDataUseCaseImpl;
 import com.glia.widgets.engagement.domain.CurrentOperatorUseCase;
 import com.glia.widgets.engagement.domain.CurrentOperatorUseCaseImpl;
 import com.glia.widgets.engagement.domain.DeclineMediaUpgradeOfferUseCase;
@@ -825,6 +827,15 @@ public class UseCaseFactory {
             repositoryFactory.getGliaFileAttachmentRepository(),
             createUpdateFromCallScreenUseCase(),
             dialogController,
+            getShareableLocalAttachmentUriUseCase()
+        );
+    }
+
+    @NonNull
+    public ClearVisitorDataUseCase createClearVisitorDataUseCase() {
+        return new ClearVisitorDataUseCaseImpl(
+            createResetMessageCenterUseCase(),
+            repositoryFactory.getGliaFileRepository(),
             getShareableLocalAttachmentUriUseCase()
         );
     }

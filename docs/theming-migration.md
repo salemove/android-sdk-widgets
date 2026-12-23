@@ -18,12 +18,12 @@ Replace the four-style legacy chain with one style:
 That is the whole contract. No activity theme to override, no `gliaChatStyle`, no
 `materialThemeOverlay`, and nothing to declare for the attributes you leave alone.
 
-**The legacy chain still works** for the values in its `materialThemeOverlay`. A few things around it
-changed in 4.0.1, so read [Breaking changes](#breaking-changes) before you upgrade. It is
-*deprecated*, not removed: `gliaChatStyle`,
-`Application.Glia.Activity.Style`, `Application.Glia.Chat`, `ThemeOverlay.Glia.Chat` and the four
-`Application.Glia.*.Activity` themes are all marked `@deprecated`. Migrating is worthwhile because the
-new form is one file with no inheritance to get wrong — but it is not urgent.
+**The legacy chain still works** for the values in its `materialThemeOverlay`, so 4.0.1 breaks nothing
+for apps that style the SDK that way. If you also set items anywhere else, read
+[Breaking changes](#breaking-changes) before you upgrade. The chain is *deprecated*, not removed:
+`gliaChatStyle`, `Application.Glia.Activity.Style`, `Application.Glia.Chat`, `ThemeOverlay.Glia.Chat`
+and the four `Application.Glia.*.Activity` themes are all marked `@deprecated`. Migrating is worthwhile
+because the new form is one file with no inheritance to get wrong — but it is not urgent.
 
 ## What changed and why
 
@@ -110,7 +110,12 @@ XML file dropped into `android/app/src/main/res/values/`. Nothing needs to touch
 
 ## Breaking changes
 
-These need action from integrators who used the affected resources.
+**4.0.1 breaks nothing for apps that use the recommended styling setup.** That means `glia*` attributes
+and `whiteLabel` set in the `materialThemeOverlay` of the legacy chain, as shown in
+[Migrating, step by step](#migrating-step-by-step), or remote JSON configuration. Such an app builds and
+keeps its values without any change.
+
+You need to act only if your app styles the SDK in one of these other ways:
 
 1. **Glia screens no longer use `Application.Glia.Activity.Style` as their theme.** Before 4.0.1 the
    chat, call and translucent screens inherited your override of it, so items like `colorPrimary`,
@@ -122,17 +127,18 @@ These need action from integrators who used the affected resources.
 2. **Items set on the `gliaChatStyle` style itself no longer apply.** Only its `materialThemeOverlay`
    is read. Move `whiteLabel` and `gliaAlertDialogButtonUseVerticalAlignment` into `GliaTheme`
    unchanged. For the font, set `fontFamily` (not `android:fontFamily`) in `GliaTheme`.
-3. **Some attributes were removed.** An app that sets one of them fails to build until the item is
-   changed or deleted.
-   - `gliaIconCallVisualizer`, `gliaIconCallVisualizerTintColor`,
-     `gliaBotActionButtonSelectedBackgroundColor` and `gliaBotActionButtonSelectedTextColor`: delete
-     the item. The SDK never read them.
+3. **Some internal attributes were removed.** An app that sets one of them fails to build until the
+   item is changed or deleted.
    - The un-prefixed `GliaView` attributes, for example `brandPrimaryColor` or `iconAppBarBack`: use
      the `glia`-prefixed name (`gliaBrandPrimaryColor`, `gliaIconAppBarBack`). The exceptions are
      `chatSendMessageButtonTintColor`, which becomes `gliaSendMessageButtonTintColor`, and
      `appBarTitle`, which has no replacement.
    - `chatHeadStyle` and the `ChatHeadView` attributes: delete the items. The bubble reads the
      `glia*` theme attributes.
+
+`gliaIconCallVisualizer`, `gliaIconCallVisualizerTintColor`,
+`gliaBotActionButtonSelectedBackgroundColor` and `gliaBotActionButtonSelectedTextColor` are deprecated.
+They had no effect in 4.0.0 either, so you can delete them. Apps that still set them keep building.
 
 ## Visible changes
 

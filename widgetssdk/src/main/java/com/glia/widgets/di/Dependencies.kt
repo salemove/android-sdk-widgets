@@ -158,7 +158,8 @@ internal object Dependencies {
     lateinit var repositoryFactory: RepositoryFactory
         @VisibleForTesting set
 
-    private val uiComponentsDispatcher: UiComponentsDispatcher by lazy { UiComponentsDispatcherImpl() }
+    @VisibleForTesting
+    val uiComponentsDispatcher: UiComponentsDispatcher by lazy { UiComponentsDispatcherImpl() }
 
     private val authenticationRequestCallback: () -> Unit
         get() = useCaseFactory.getRequestPushNotificationDuringAuthenticationUseCase(uiComponentsDispatcher)::invoke
@@ -397,6 +398,8 @@ internal object Dependencies {
         //This function is called when the clear visitor session or de-authenticate is called
         //so these are the cases, where potentially the dialog can be shown
         uiComponentsDispatcher.dismissDialog()
+        // Without a live engagement nothing else closes the screens, and they still show the outgoing visitor's data
+        uiComponentsDispatcher.finishActivities()
     }
 
     fun destroyControllersAndResetQueueing() {

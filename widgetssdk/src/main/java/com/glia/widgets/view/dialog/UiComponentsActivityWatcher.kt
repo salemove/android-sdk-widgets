@@ -34,6 +34,13 @@ internal class UiComponentsActivityWatcher(
         when {
             event.consumed -> Logger.d(TAG, "skipping.., event is already consumed")
 
+            // Finishes the SDK screens even if the application is in the background (activity == null),
+            // so the next visitor doesn't find them open.
+            state is UiComponentsDispatcher.State.FinishActivities -> event.consume {
+                dismissAlertDialogSilently()
+                finishActivities()
+            }
+
             activity == null -> Logger.d(TAG, "skipping.. activity is null")
 
             state is UiComponentsDispatcher.State.DismissDialog -> event.consume { dismissDialogAndFinishHolderActivity() }

@@ -839,7 +839,8 @@ public class UseCaseFactory {
             repositoryFactory.getGliaFileRepository(),
             getShareableLocalAttachmentUriUseCase(),
             getTakePictureUseCase(),
-            notificationManager
+            notificationManager,
+            Dependencies.imageLoader(applicationContext)
         );
     }
 

@@ -3,6 +3,7 @@ package com.glia.widgets.di
 import android.mockk
 import android.os.Looper
 import android.unMockk
+import coil3.SingletonImageLoader
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import com.glia.widgets.Region
 import com.glia.telemetry_lib.EventAttribute
@@ -34,6 +35,8 @@ import io.mockk.verifyOrder
 import junit.framework.TestCase.assertEquals
 import org.junit.After
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.ClassRule
@@ -118,6 +121,18 @@ class DependenciesTest {
             uiState.values().map { it.value }
         )
         uiState.cancel()
+    }
+
+    @Test
+    fun `imageLoader returns one SDK loader with its own disk folder`() {
+        val context = RuntimeEnvironment.getApplication()
+
+        val imageLoader = Dependencies.imageLoader(context)
+
+        assertSame(imageLoader, Dependencies.imageLoader(context))
+        assertNotSame(SingletonImageLoader.get(context), imageLoader)
+        assertNotSame(SingletonImageLoader.get(context).memoryCache, imageLoader.memoryCache)
+        assertEquals(IMAGE_CACHE_DIR, imageLoader.diskCache?.directory?.name)
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.glia.widgets.engagement.domain
 import android.mock
 import android.net.Uri
 import android.unMock
+import coil3.ImageLoader
 import com.glia.widgets.chat.domain.TakePictureUseCase
 import com.glia.widgets.filepreview.data.GliaFileRepository
 import com.glia.widgets.helper.Logger
@@ -17,6 +18,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.reactivex.rxjava3.core.Completable
+import io.reactivex.rxjava3.schedulers.Schedulers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -30,6 +32,7 @@ internal class ClearVisitorDataUseCaseTest {
     private lateinit var getShareableLocalAttachmentUriUseCase: GetShareableLocalAttachmentUriUseCase
     private lateinit var takePictureUseCase: TakePictureUseCase
     private lateinit var notificationManager: INotificationManager
+    private lateinit var imageLoader: ImageLoader
     private lateinit var useCase: ClearVisitorDataUseCase
 
     @Before
@@ -45,12 +48,15 @@ internal class ClearVisitorDataUseCaseTest {
             every { deleteAll() } returns Completable.complete()
         }
         notificationManager = mockk(relaxUnitFun = true)
+        imageLoader = mockk(relaxed = true)
         useCase = ClearVisitorDataUseCaseImpl(
             resetMessageCenterUseCase = ResetMessageCenterUseCase(fileAttachmentRepository, sendMessageRepository),
             gliaFileRepository = gliaFileRepository,
             getShareableLocalAttachmentUriUseCase = getShareableLocalAttachmentUriUseCase,
             takePictureUseCase = takePictureUseCase,
-            notificationManager = notificationManager
+            notificationManager = notificationManager,
+            imageLoader = imageLoader,
+            ioScheduler = Schedulers.trampoline()
         )
     }
 
@@ -77,6 +83,23 @@ internal class ClearVisitorDataUseCaseTest {
 
         verify(exactly = 1) { gliaFileRepository.clearImageCache() }
         verify(exactly = 1) { getShareableLocalAttachmentUriUseCase.clearCache() }
+    }
+
+    @Test
+    fun `invoke clears the memory and disk caches of the image loader`() {
+        useCase()
+
+        verify(exactly = 1) { imageLoader.memoryCache?.clear() }
+        verify(exactly = 1) { imageLoader.diskCache?.clear() }
+    }
+
+    @Test
+    fun `invoke only logs when clearing the image disk cache fails`() {
+        every { imageLoader.diskCache?.clear() } throws RuntimeException("/private/path")
+
+        useCase()
+
+        verify(exactly = 1) { Logger.w(any(), match { it.contains("RuntimeException") && !it.contains("/private/path") }) }
     }
 
     @Test

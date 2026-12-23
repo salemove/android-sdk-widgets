@@ -24,7 +24,7 @@ class CustomCardWebViewClientTest {
     private lateinit var webView: WebView
     private lateinit var onLinkTapped: (Context, Uri) -> Unit
     private lateinit var client: CustomCardWebViewClient
-    private val cardDocument: CustomCardDocument = CustomCardDocument()
+    private val cardDocument: CustomCardDocument = CustomCardDocument(emptyList())
 
     @Before
     fun setUp() {

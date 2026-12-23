@@ -41,13 +41,26 @@ import org.json.JSONException
  * <p>
  * The card leaves the app only when the visitor taps an `http`, `https`, `tel` or `mailto` link.
  * Script-initiated navigation, iframes other than `about:srcdoc`, and form submissions are blocked.
+ * <p>
+ * Only inline scripts, inline styles and `data:` images work. Everything else is blocked, `data:` fonts and `eval` too.
+ * Pass `allowedHosts` to let cards load images from your own hosts and send requests to them.
+ * Card script can send anything the visitor enters in the card to an allowed host, so allow only hosts that you control.
+ * <p>
+ * Android System WebView older than 152 cannot block WebRTC, `preconnect` and `dns-prefetch`. There, card script
+ * can still send data to any host that way.
+ * @param parent the view group the card is added to.
+ * @param allowedHosts exact host names, for example `images.example.com`. They are reached over HTTPS on the default
+ * port only. Subdomains are not included. Values with a scheme, port, path or wildcard are ignored.
  * @see CustomCardViewHolder
 </pre> */
-class WebViewViewHolder @SuppressLint("SetJavaScriptEnabled") constructor(parent: ViewGroup) :
-    CustomCardViewHolder(
-        LayoutInflater.from(parent.context).inflate(R.layout.web_view_layout, parent, false)
-    ) {
-    private val cardClient: CustomCardWebViewClient = CustomCardWebViewClient(CustomCardDocument(), ::openTappedLink)
+class WebViewViewHolder @SuppressLint("SetJavaScriptEnabled") @JvmOverloads constructor(
+    parent: ViewGroup,
+    allowedHosts: List<String> = emptyList()
+) : CustomCardViewHolder(
+    LayoutInflater.from(parent.context).inflate(R.layout.web_view_layout, parent, false)
+) {
+    private val cardClient: CustomCardWebViewClient =
+        CustomCardWebViewClient(CustomCardDocument(allowedHosts), ::openTappedLink)
     private val webView: WebView = itemView.findViewById(R.id.web_view)
     private var responseCallback: ResponseCallback? = null
     private var mobileActionCallback: MobileActionCallback? = null

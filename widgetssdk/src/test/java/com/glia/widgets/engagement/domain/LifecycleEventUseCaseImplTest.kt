@@ -7,6 +7,7 @@ import com.glia.widgets.lifecycle.LifecycleEvent
 import io.mockk.every
 import io.mockk.mockk
 import io.reactivex.rxjava3.core.Flowable
+import io.reactivex.rxjava3.processors.PublishProcessor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -161,6 +162,53 @@ class LifecycleEventUseCaseImplTest {
                 LifecycleEvent.EngagementOngoing(MediaType.VIDEO)
             ),
             result
+        )
+    }
+
+    @Test
+    fun `invoke emits EngagementOngoing for consecutive engagements with the same media type`() {
+        val states = PublishProcessor.create<State>()
+        val mediaTypes = PublishProcessor.create<MediaType>()
+        every { engagementStateUseCase() } returns states
+        every { engagementTypeUseCase() } returns mediaTypes
+
+        val events = useCase().test()
+        repeat(2) {
+            states.onNext(State.EngagementStarted(isCallVisualizer = false))
+            mediaTypes.onNext(MediaType.TEXT)
+            // The repository resets the media state before it sends the ended state.
+            mediaTypes.onNext(MediaType.UNKNOWN)
+            states.onNext(State.EngagementEnded(EndAction.ShowEndDialog))
+        }
+
+        events.assertValues(
+            LifecycleEvent.EngagementStarted,
+            LifecycleEvent.EngagementOngoing(MediaType.TEXT),
+            LifecycleEvent.EngagementEnded,
+            LifecycleEvent.EngagementStarted,
+            LifecycleEvent.EngagementOngoing(MediaType.TEXT),
+            LifecycleEvent.EngagementEnded
+        )
+    }
+
+    @Test
+    fun `invoke emits one EngagementOngoing when authentication restarts a call`() {
+        val states = PublishProcessor.create<State>()
+        val mediaTypes = PublishProcessor.create<MediaType>()
+        every { engagementStateUseCase() } returns states
+        every { engagementTypeUseCase() } returns mediaTypes
+
+        val events = useCase().test()
+        states.onNext(State.EngagementStarted(isCallVisualizer = false))
+        mediaTypes.onNext(MediaType.AUDIO)
+        // A restart resets the media state without an ended state in between.
+        mediaTypes.onNext(MediaType.UNKNOWN)
+        states.onNext(State.EngagementStarted(isCallVisualizer = false))
+        mediaTypes.onNext(MediaType.AUDIO)
+
+        events.assertValues(
+            LifecycleEvent.EngagementStarted,
+            LifecycleEvent.EngagementOngoing(MediaType.AUDIO)
         )
     }
 }

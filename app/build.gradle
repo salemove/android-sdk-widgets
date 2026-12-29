@@ -1,4 +1,7 @@
-apply plugin: 'com.android.application'
+plugins {
+  id 'com.android.application'
+  alias libs.plugins.kotlinCompose
+}
 
 //Detailed information about advantages of Java toolchain https://developer.android.com/build/jdks#toolchain
 java {
@@ -47,6 +50,7 @@ android {
       resValue("string", "site_id", GLIA_SITE_ID)
       resValue("string", "glia_queue_id", GLIA_QUEUE_ID)
       resValue("string", "glia_jwt", GLIA_JWT)
+      resValue("string", "telemetry_version", telemetryLibVersion)
       resValue("string", "firebase_proj_id", FIREBASE_PROJECT_ID)
       resValue("string", "firebase_api_key", FIREBASE_API_KEY)
     }
@@ -84,6 +88,12 @@ android {
   buildFeatures {
     // The buildTypes block below uses resValue(); resValues default flipped to false in AGP 9.
     resValues = true
+    compose = true
+  }
+  testOptions {
+    unitTests {
+      includeAndroidResources = true
+    }
   }
   namespace 'com.glia.exampleapp'
 }
@@ -106,9 +116,6 @@ dependencies {
   implementation libs.androidx.appcompat
   implementation libs.material
   implementation libs.androidx.constraintlayout
-  implementation libs.androidx.navigation.fragment
-  implementation libs.androidx.navigation.ui
-  implementation libs.androidx.preference
   implementation platform(libs.firebase.bom)
   implementation libs.firebase.messaging
 
@@ -118,13 +125,19 @@ dependencies {
 
   implementation libs.androidx.core.ktx
 
-  implementation libs.ktor.client.android
-  implementation libs.ktor.client.logging
+  implementation platform(libs.androidx.compose.bom)
+  implementation libs.androidx.compose.ui
+  implementation libs.androidx.compose.material3
+  implementation libs.androidx.activity.compose
+  implementation libs.androidx.lifecycle.viewmodel.compose
+  implementation libs.androidx.navigation.compose
   implementation libs.kotlinx.coroutines.android
-
 
   //debugImplementation libs.leakcanary
   testImplementation libs.junit
+  testImplementation libs.mockk.android
+  testImplementation libs.robolectric
+  testImplementation libs.kotlinx.coroutines.test
   androidTestImplementation libs.androidx.test.ext.junit
   androidTestImplementation libs.androidx.test.espresso.core
 }

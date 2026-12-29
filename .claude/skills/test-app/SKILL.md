@@ -7,7 +7,7 @@ description: Build, install, launch and test the Widgets test app (`app/`, the e
 
 The test app in `app/` is how we see the SDK working for real. Follow the steps in order. Start with the environment check below. Then ask everything you need before the build: Glia environment, config, Core SDK, the target when step 6 says to ask, Hub login, the GVA queue and any transfer target (step 10), the site's push setup for a push test (step 12), and when you drive the Hub, which browser (step 7) and the Hub tab warning. Then the run itself needs no answers.
 
-Drive devices with the `android` CLI as `.claude/CLAUDE.md` ("Device work") describes. Read the screen with `android layout`, act by selector, and anchor `id=` selectors with a regex such as `id=/:id\/mute_button$/`, because selectors match substrings.
+Drive devices with the `android` CLI as `.claude/CLAUDE.md` ("Device work") describes. Read the screen with `android layout`, act by selector, and anchor `id=` selectors with a regex such as `id=/:id\/mute_button$/`, because selectors match substrings. That form is for the SDK's views. The test app's own ids have no package, so use them plain or anchor them as `id=/^main_chat_button$/`.
 
 ## Run each scenario in a subagent
 
@@ -32,10 +32,10 @@ Before any other step, run `.claude/skills/test-app/scripts/check-env.sh` and sh
 - To confirm the Authenticate dialog without the CLI, do not press keys blindly. The dialog has a Clear button, and a wrong press wipes the token. Find the confirm button on the device instead, and print only its bounds:
 
 ```
-adb shell 'uiautomator dump /data/local/tmp/ui.xml >/dev/null; grep -o "resource-id=\"android:id/button1\"[^>]*" /data/local/tmp/ui.xml | grep -o "bounds=\"[^\"]*\""; rm -f /data/local/tmp/ui.xml'
+adb shell 'uiautomator dump /data/local/tmp/ui.xml >/dev/null; grep -o "resource-id=\"create_authentication_alert_button\"[^>]*" /data/local/tmp/ui.xml | grep -o "bounds=\"[^\"]*\""; rm -f /data/local/tmp/ui.xml'
 ```
 
-  The dump never leaves the device. The first `grep` keeps only the button1 node, because a node's attributes contain no `>`. The second keeps only its `bounds`. Then tap the centre: for `bounds="[x1,y1][x2,y2]"`, run `adb shell input tap <(x1+x2)/2> <(y1+y2)/2>`.
+  The dump never leaves the device. The first `grep` keeps only the confirm button's node, because a node's attributes contain no `>`. The second keeps only its `bounds`. Then tap the centre: for `bounds="[x1,y1][x2,y2]"`, run `adb shell input tap <(x1+x2)/2> <(y1+y2)/2>`.
 
 ## 1. Pick the environment
 
@@ -45,7 +45,7 @@ Ask which environment to use only when the user has not named one. Default to be
 - **prod EU** and **prod US**: `GLIA_REGION=eu` or `GLIA_REGION=us`. The app turns these into the predefined regions.
 - **Internal environments** (acceptance, devspaces), Glia staff only: `GLIA_REGION` is the environment's custom domain. Skip them for anyone else.
 
-Every value other than `us` and `eu` becomes `Region.Custom(value)` (`ExampleAppConfigManager.regionFromSetting`).
+Every value other than `us` and `eu` becomes `Region.Custom(value)` (`GliaConfiguration.region`).
 
 - Glia staff only: internal environments need the company VPN. Ask the user to turn it on before anything else. Without it every request fails, and the failure looks like an SDK bug. Beta needs no VPN.
 - For prod EU and prod US, get the user's explicit confirmation before you start any engagement. Prod data is real, and operators or reports may see it.
@@ -64,17 +64,17 @@ A key in `local.properties` wins. The build reads the environment variable only 
 - If a key is missing, or the user says the values belong to another environment, ask the user to add or change them. Do not guess a site ID, queue ID or URL. Checkpoint: after a key is added or changed, run `check-env.sh config` and check its row.
 - Changing a value needs a rebuild, because it becomes a string resource.
 
-**Saved settings beat the build config.** The app saves the region, site ID, queue ID and JWT in its preferences, and a saved value wins over the built one (`ExampleAppConfigManager.createDefaultConfig`, `MainFragment.authToken`). So after an environment change, a rebuild alone still talks to the old environment. Clear the app data after installing:
+**Saved settings beat the build config.** When the region, site ID, queue ID or JWT differs from the built value, because someone changed it in Settings, in the token dialog or with the deep link, the app saves it, and the saved value wins over a rebuild (`ConfigurationRepository`). So after an environment change, clear the app data after installing, unless you know the app holds no such values. This also resets the other settings, the login and the permissions:
 
 ```
 adb shell pm clear com.glia.exampleapp.debug
 ```
 
-The app also has a deep link, `glia://widgets/secret?site_id=...&queue_id=...&base_domain=...`, parsed in `ExampleAppConfigManager.obtainConfigFromDeepLink`. Do not use it for config unless the user asks for it. Know these limits if they do:
+The app also has a deep link, `glia://widgets/secret?site_id=...&queue_id=...&base_domain=...`, parsed in `DeepLink.apply`. It saves the values and starts the SDK. Do not use it for config unless the user asks for it. Know these limits if they do:
 
-- Only the `/secret` path works. While the SDK is not initialized, any other path throws a `RuntimeException` and the app crashes.
-- It always uses `Region.Custom(base_domain)`. Without `base_domain` it falls back to the app's built-in acceptance domain (`ExampleAppConfigManager.ACCEPTANCE_DOMAIN`).
-- The app reads the link only while the SDK is not initialized, so stop the app first. On the device shell, quote the URL so `&` does not split it.
+- Only the `/secret` path configures the app. `glia://widgets/settings` opens the Settings screen. The app ignores any other path.
+- The region is `base_domain`, or `environment` when `base_domain` is empty. Without both it falls back to the app's built-in acceptance domain (`DeepLink.ACCEPTANCE_DOMAIN`).
+- The SDK starts once per process, so stop the app first. Otherwise the app only saves the values and asks for a restart. On the device shell, quote the URL so `&` does not split it.
 
 ## 3. Pick the Core SDK
 
@@ -92,13 +92,13 @@ Check for a JWT only when the scenario authenticates. Secure Conversations alway
 
 1. Check the `GLIA_JWT` config row from `check-env.sh`.
 2. If it is missing, ask the user to add it to `local.properties` or the environment, then rebuild. Do not ask for a pasted token.
-3. The Authenticate dialog is prefilled with the saved token or the built `GLIA_JWT` (`MainFragment.kt`, `jwtInput.setText(authToken)`), so only confirm it. `android layout` prints every text field, so reading the layout while the dialog is open puts the token in your output. Do not read it then. Tap the confirm button by id, and discard what the tap prints: `android input tap "id=/android:id\/button1$/" >/dev/null; echo $?`. `android input tap` prints the matched node as JSON. Do the same for every tap while the dialog is open, and keep only the exit code. The dialog is built in code (`MainFragment.showAuthenticationDialog`), and its "Authenticate" button is the standard positive button.
+3. The Authenticate dialog is prefilled with the saved token or the built `GLIA_JWT` (`MainViewModel.showTokenDialog`), so only confirm it. `android layout` prints every text field, so reading the layout while the dialog is open puts the token in your output. Do not read it then. Tap the confirm button by id, and discard what the tap prints: `android input tap "id=create_authentication_alert_button" >/dev/null; echo $?`. `android input tap` prints the matched node as JSON. Do the same for every tap while the dialog is open, and keep only the exit code. The dialog is `AuthenticationDialog.kt`, and its confirm button is "Create Authentication".
 
 `pm clear` also drops a saved token, so the built `GLIA_JWT` applies again. Never print the token or decode its claims into your output, and never write it into repo files, logs, shared screenshots or reports. It is a credential.
 
-The app's Settings screens show the site ID, queue ID and region ("SDK Basic Settings", `app/src/main/res/xml/sdk_basic_prefs.xml`). Do not read them with `android layout`, and do not share screenshots of it.
+The app's Settings screen shows the site ID, queue ID and region (`SettingsScreen.kt`). Do not read it with `android layout`, and do not share screenshots of it.
 
-For Secure Conversations, the queue must have secure messaging turned on. Otherwise the app says messaging is unavailable, which looks like an SDK bug. In the test app, "Start new messaging flow" always opens the welcome screen, even when a conversation exists. Send from there: type into `message_edit_text` and tap `btn_send_message`. To open the conversation, tap "Check Messages": `btn_check_messages` on the welcome screen, or `btn_check_messages_confirmation_screen` on the confirmation screen after a send. Anchor these ids, because `btn_check_messages` also matches the longer one. For an attachment test, first put a harmless file on the device, the app's own launcher icon: `adb push app/src/main/res/mipmap-xxxhdpi/ic_launcher.png /sdcard/Download/`. Then pick it through Browse in the attachment picker. The `android` CLI cannot push files.
+For Secure Conversations, the queue must have secure messaging turned on. Otherwise the app says messaging is unavailable, which looks like an SDK bug. In the test app, "Secure" (`main_secure_messaging_button`) opens the welcome screen when there is no pending conversation and no unread message. Otherwise it opens the conversation itself, so skip the "Check Messages" step. Send from there: type into `message_edit_text` and tap `btn_send_message`. To open the conversation, tap "Check Messages": `btn_check_messages` on the welcome screen, or `btn_check_messages_confirmation_screen` on the confirmation screen after a send. Anchor these ids, because `btn_check_messages` also matches the longer one. For an attachment test, first put a harmless file on the device, the app's own launcher icon: `adb push app/src/main/res/mipmap-xxxhdpi/ic_launcher.png /sdcard/Download/`. Then pick it through Browse in the attachment picker. The `android` CLI cannot push files.
 
 ## 5. Build, install and launch
 
@@ -115,7 +115,9 @@ android run --device=<serial> --apks=app/build/outputs/apk/debug/app-debug.apk
 
 Capture the Gradle exit code as shown, because piping into `tail` hides a failure. `android run` installs and launches in one step. When the app is already installed, run `pm clear` (step 2) and then a single `android run`. On a first install, `pm clear` needs the installed app, so run `android run`, then `pm clear`, then `android run` again. When more than one device is connected, pass `--device=<serial>` to every `android` command and `-s <serial>` to `adb`. The CLI has no command that lists connected devices, so take the serial from `adb devices -l`. Use the release build when the question is about shrinking or obfuscation. A crash there that debug does not show points to a missing SDK consumer rule, not to `app/proguard-rules.pro`.
 
-On the main screen, the SDK starts only when you tap "Init Glia Widgets SDK". "Authenticate" stays hidden until then (`MainFragment.setupAuthButtonsVisibility`). So the order is: Init, then Authenticate if the scenario needs it, then start the flow. "The app starts" means Init succeeds and the Authenticate button appears. An error toast or a crash is a failure.
+The app's UI is Compose, and its ids are plain names without a package, such as `main_chat_button`. All of them are in `TestTags.kt`, and most are the same in the iOS test app.
+
+On the main screen, the SDK starts when you tap the play button (`main_configure_sdk_button`). Chat, Audio, Video, Secure and Authenticate also start it first, because "Auto-configure Before Engagement" is on by default. The entry widget and the visitor code do not. So the order is: configure, then Authenticate (`main_toggle_authenticate_button`) if the scenario needs it, then start the flow. "The app starts" means the play button turns into a green check (content description "SDK configured"). The alert "Configuration Failed" or a crash is a failure. After the SDK starts, a settings change that `init` reads needs a restart, and the app asks for it.
 
 The first chat start after `pm clear` shows the dialog "Screen Overlay Permissions Required". Its Ok button opens the system Settings. There, tap the app, then "Allow display over other apps". Come back with `android input key back` twice. Faster: run `adb -s <serial> shell appops set com.glia.exampleapp.debug SYSTEM_ALERT_WINDOW allow` after the install and after every `pm clear`. On an Android 17 emulator this kept the dialog from showing.
 
@@ -208,7 +210,7 @@ For background behavior, also read what Android does to the app process. Android
 Live Observation lets the operator watch the visitor's app in the Hub. During an ongoing engagement, Core sends the app's own windows to the operator. It runs only during an engagement, so start a chat first.
 
 - The site must have Live Observation turned on. With the observation indication setting also on, the app shows the visitor a snackbar when it starts (`LiveObservationPopupUseCase`).
-- Pause and resume: the test app toolbar has `lo_pause` and `lo_resume`, which call `GliaWidgets.getLiveObservation()`. They show on the main screen only during an engagement. Tap them by anchored id, for example `android input tap "id=/:id\/lo_pause$/"`. Then check in the Hub that the operator's view stops and comes back.
+- Pause and resume: the test app menu (`main_actions_menu`) has `lo_pause` and `lo_resume`, which call `GliaWidgets.getLiveObservation()`. The menu shows one of them, and only during an engagement. The "Show Sensitive Data" screen (`main_sensitiveData_button`) pauses it while it is open. Then check in the Hub that the operator's view stops and comes back.
 - Core also pauses it while the app is in the background. Bring the app back with `adb -s <serial> shell monkey -p com.glia.exampleapp.debug -c android.intent.category.LAUNCHER 1`. The integrator's pause wins over coming back to the foreground.
 
 Core runs an engagement on the interactions path or the legacy path. `FeatureFlagManager.isConnectorsEnabled()` picks it: interactions only when two server flags are both on. The app has no setting for it, and released Core follows the server.
@@ -245,12 +247,12 @@ After a transfer, the chat shows "Transferring", then the operator's "has joined
 Call Visualizer lets an operator join a visitor from a visitor code, for example while they talk on the phone. No setting in the app, the SDK config or this skill turns it on, so do not ask whether it is enabled.
 
 - The engagement starts without a queue and without a chat. Do not start a chat first, because a chat is a different engagement.
-- After Init, tap "Show Visitor Code" (`visitor_code_button`). With `visitor_code_switch` off the code shows in a dialog, and with it on in a view on the main screen.
+- Configure the SDK, then scroll to "Call Visualizer". "Show Sheet" (`main_visitor_code_alert_button`) shows the code in a dialog, and "Embedded View" (`main_visitor_code_embedded_view_button`) in a view on the main screen.
 - The code is short-lived and refreshes itself. Read it right before the operator enters it in the Hub: it is the one-character texts inside `codeView`, in order. Never put it in the report.
 - When the operator sends the request, the code dialog closes. The dialog "Before We Continue" then asks to let the operator view the app screen. Tap "Allow". The site can turn this dialog off. A request nobody answers ends with the snackbar "The engagement request is timed out."
-- The engagement then starts. The app shows the "Event: EngagementStarted" toast, the menu shows "Ongoing Engagement", and the operator watches the app screen (Live Observation, step 9).
+- The engagement then starts. The app shows the "Event: EngagementStarted" toast, the icon next to the green check becomes `menu_engagement_ongoing`, and the operator watches the app screen (Live Observation, step 9).
 - The operator can offer video. Accept the dialog and the call screen opens. The app asks for the camera only for two-way video, and for the microphone only for two-way audio. Video from a Hub you drive needs Claude in Chrome (step 7).
-- To end it, tap "End engagement" (`end_engagement_button`) or let the operator end it in the Hub. It ends quietly, with no survey and no end dialog. The menu then shows "Engagement Ended".
+- To end it, tap "End Engagement" (`main_end_engagement_button`) in the menu or let the operator end it in the Hub. It ends quietly, with no survey and no end dialog. The icon then becomes `menu_no_engagement`.
 
 ## 12. Push notifications (optional)
 
@@ -259,7 +261,7 @@ A push test checks that a Glia push reaches the device, shows a notification, an
 1. Firebase keys, from the config rows. The debug build needs `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY` and `FIREBASE_APP_ID_DEBUG`. The release build reads `FIREBASE_APP_ID` instead of `FIREBASE_APP_ID_DEBUG`. The app starts Firebase from these keys (`Application.initFirebase`), not from a `google-services.json`. Ask the user to add a missing key, as in step 2.
 2. The site must have push set up for the same Firebase project as `FIREBASE_PROJECT_ID`. This skill cannot check that, so ask the user to confirm it.
 3. A target with Google Play services: a real device, or an emulator with a Google Play system image. Never apksim. Run `adb -s <serial> shell pm list packages com.google.android.gms`. It must print the line `package:com.google.android.gms`. The filter matches substrings, so look for that exact line. Without it, ask the user for another device or AVD.
-4. The notification permission, on Android 13 and later. Grant it after the install and after every `pm clear`, because clearing the app data can reset it: `adb -s <serial> shell pm grant com.glia.exampleapp.debug android.permission.POST_NOTIFICATIONS`. The main screen toolbar then shows "PN permission: Granted". The overflow menu item "Request Push Notifications Permission" asks for it in the app.
+4. The notification permission, on Android 13 and later. Grant it after the install and after every `pm clear`, because clearing the app data can reset it: `adb -s <serial> shell pm grant com.glia.exampleapp.debug android.permission.POST_NOTIFICATIONS`. The menu (`main_actions_menu`) then shows "Push Permission Granted". Without the permission the same item is "Request Push Permission" and asks for it in the app.
 
 No notification shows while the app is in the foreground. That is by design. So send the app to the background with `android input key home` before the push. Do not force-stop it or swipe it away, because Android delivers no push to a force-stopped app. Have the operator send a fixed, harmless text such as `push check 1`. A live chat notification shows that text. A Secure Conversations notification always shows the fixed text "New message" from the push, not the operator's text. So you can tap either one by a known text, without reading the screen.
 
@@ -284,7 +286,7 @@ When no notification arrives within a minute, check in this order:
 
 1. The app was in the foreground.
 2. Firebase: `adb -s <serial> logcat -d | grep -E 'Failed to find Firebase credentials|FCM registration token failed|Registering with FCM failed'`. The first line means the build has no Firebase keys. The others mean the device could not register with Firebase, for example without Google Play services or with wrong keys.
-3. The toolbar shows "PN permission: Not Granted".
+3. The menu shows "Request Push Permission", so the permission is not granted.
 4. Google Play services are missing on the target.
 5. None of the above: the site's push setup or a Firebase project mismatch. Ask the user to check the site. Do not report it as an SDK bug.
 

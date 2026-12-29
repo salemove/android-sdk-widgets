@@ -13,17 +13,10 @@
         android:supportsRtl="true">
 
         <activity
-            android:name=".TestingAppLauncherActivity"
+            android:name=".LauncherActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.GliaAndroidSDKWidgetsExample">
-            <nav-graph android:value="@navigation/nav_graph" />
-        </activity>
-
-        <activity-alias
-            android:name="LauncherActivity"
-            android:exported="true"
-            android:targetActivity=".TestingAppLauncherActivity">
-
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -38,9 +31,9 @@
                 <data android:host="widgets" />
                 <data android:pathPrefix="/token" />
                 <data android:pathPrefix="/secret" />
-
+                <data android:pathPrefix="/settings" />
             </intent-filter>
-        </activity-alias>
+        </activity>
 
         <activity
             android:name=".LegacyActivity"

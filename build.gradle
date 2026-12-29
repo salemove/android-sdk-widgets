@@ -14,6 +14,7 @@ plugins {
   alias libs.plugins.mavenPublish
   alias libs.plugins.ktlint
   alias libs.plugins.kotlinParcelize apply false
+  alias libs.plugins.kotlinCompose apply false
   alias libs.plugins.paparazzi apply false
 }
 

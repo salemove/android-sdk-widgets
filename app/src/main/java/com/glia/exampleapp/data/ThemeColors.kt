@@ -1,47 +1,36 @@
 package com.glia.exampleapp.data
 
+import androidx.annotation.ColorInt
+import androidx.annotation.ColorRes
 import androidx.annotation.RawRes
 import com.glia.exampleapp.R
 import org.json.JSONObject
+import com.glia.widgets.R as SdkR
 
-/** @property prefValue the value in the saved preferences, so do not change it. */
-enum class PaletteColor(val title: String, val prefValue: String, val argb: Long?) {
-    DEFAULT("Default", "default", null),
-    BLUE("Blue", "blue", 0xFF4DD0E1),
-    GREY("Grey", "grey", 0xFF607D8B),
-    RED("Red", "red", 0xFFFF1744),
-    BLACK("Black", "black", 0xFF000000),
-    WHITE("White", "white", 0xFFFFFFFF),
-    DARK_GRAYISH_BLUE("Dark Grayish Blue", "dark_grayish_blue", 0xFF6C7683),
-    PURE_YELLOW("Pure Yellow", "pure_yellow", 0xFFFECD00),
-    DARK_CYAN("Dark Cyan", "dark_cyan", 0xFF00748B),
-    VERY_DARK_BLUE("Very Dark Blue", "very_dark_blue", 0xFF1A1446),
-    VERY_DARK_GRAYISH_BLUE("Very Dark Grayish Blue", "very_dark_grayish_blue", 0xFF333741),
-    VERY_LIGHT_GRAY("Very Light Gray", "very_light_gray", 0xFFE6E6E6);
-
-    companion object {
-        fun fromPrefValue(value: String?): PaletteColor = entries.find { it.prefValue == value } ?: DEFAULT
-    }
+/**
+ * @property jsonKey the key in the `globalColors` object of the SDK's JSON config.
+ * @property defaultColor what the SDK uses when no color is selected. Null when it has no default.
+ */
+enum class ThemeColor(val title: String, val jsonKey: String, val prefKey: String, @param:ColorRes val defaultColor: Int?) {
+    PRIMARY("Primary", "primary", "brand_primary_color", SdkR.color.glia_primary_color),
+    SECONDARY("Secondary", "secondary", "brand_secondary_color", null),
+    BASE_NORMAL("Base Normal", "baseNormal", "base_normal_color", SdkR.color.glia_normal_color),
+    BASE_LIGHT("Base Light", "baseLight", "base_light_color", SdkR.color.glia_light_color),
+    BASE_DARK("Base Dark", "baseDark", "base_dark_color", SdkR.color.glia_dark_color),
+    BASE_SHADE("Base Shade", "baseShade", "base_shade_color", SdkR.color.glia_shade_color),
+    SYSTEM_NEGATIVE("System Negative", "systemNegative", "system_negative_color", SdkR.color.glia_negative_color),
+    BACKGROUND("Background", "background", "background_color", SdkR.color.glia_chat_background_color)
 }
 
-/** @property jsonKey the key in the `globalColors` object of the SDK's JSON config. */
-enum class ThemeColor(val title: String, val jsonKey: String, val prefKey: String) {
-    PRIMARY("Primary", "primary", "brand_primary_color"),
-    SECONDARY("Secondary", "secondary", "brand_secondary_color"),
-    BASE_NORMAL("Base Normal", "baseNormal", "base_normal_color"),
-    BASE_LIGHT("Base Light", "baseLight", "base_light_color"),
-    BASE_DARK("Base Dark", "baseDark", "base_dark_color"),
-    BASE_SHADE("Base Shade", "baseShade", "base_shade_color"),
-    SYSTEM_NEGATIVE("System Negative", "systemNegative", "system_negative_color"),
-    BACKGROUND("Background", "background", "background_color")
-}
+/** The colors that replace the defaults of the SDK, as ARGB. */
+data class ThemeColors(private val selected: Map<ThemeColor, Int> = emptyMap()) {
 
-data class ThemeColors(private val selected: Map<ThemeColor, PaletteColor> = emptyMap()) {
+    /** Null when the SDK default applies. */
+    @ColorInt
+    operator fun get(color: ThemeColor): Int? = selected[color]
 
-    operator fun get(color: ThemeColor): PaletteColor = selected[color] ?: PaletteColor.DEFAULT
-
-    fun with(color: ThemeColor, value: PaletteColor): ThemeColors =
-        ThemeColors(if (value == PaletteColor.DEFAULT) selected - color else selected + (color to value))
+    fun with(color: ThemeColor, @ColorInt value: Int?): ThemeColors =
+        ThemeColors(if (value == null) selected - color else selected + (color to value))
 
     /** Adds the selected colors to [base]. A color that [base] already has wins, as a remote config does on iOS. */
     fun toJson(base: String? = null): String? {
@@ -50,11 +39,14 @@ data class ThemeColors(private val selected: Map<ThemeColor, PaletteColor> = emp
         val json = JSONObject(base ?: "{}")
         val globalColors = json.optJSONObject("globalColors") ?: JSONObject()
         selected.forEach { (color, value) ->
-            if (!globalColors.has(color.jsonKey)) globalColors.put(color.jsonKey, "#%08X".format(value.argb))
+            if (!globalColors.has(color.jsonKey)) globalColors.put(color.jsonKey, value.toHexColor())
         }
         return json.put("globalColors", globalColors).toString()
     }
 }
+
+/** `#AARRGGBB`, the format of the SDK's JSON config. */
+fun Int.toHexColor(): String = "#%08X".format(this)
 
 enum class RemoteConfiguration(val title: String, @param:RawRes val resId: Int?) {
     NONE("None", null),

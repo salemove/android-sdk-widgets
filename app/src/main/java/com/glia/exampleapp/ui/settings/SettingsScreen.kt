@@ -1,5 +1,6 @@
 package com.glia.exampleapp.ui.settings
 
+import androidx.annotation.ColorInt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
@@ -9,9 +10,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,35 +23,42 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.glia.exampleapp.R
 import com.glia.exampleapp.data.Environment
 import com.glia.exampleapp.data.GliaConfiguration
-import com.glia.exampleapp.data.PaletteColor
 import com.glia.exampleapp.data.RemoteConfiguration
 import com.glia.exampleapp.data.ThemeColor
 import com.glia.exampleapp.ui.TestTags
 import com.glia.exampleapp.ui.components.BarTextButton
+import com.glia.exampleapp.ui.components.ColorPickerSheet
 import com.glia.exampleapp.ui.components.Form
 import com.glia.exampleapp.ui.components.FormPicker
 import com.glia.exampleapp.ui.components.FormRow
 import com.glia.exampleapp.ui.components.FormSection
 import com.glia.exampleapp.ui.components.FormSwitch
 import com.glia.exampleapp.ui.components.FormTextField
-import com.glia.exampleapp.ui.components.FormTextPicker
 import com.glia.exampleapp.ui.components.FormValue
 import com.glia.exampleapp.ui.components.PlainTextField
 import com.glia.exampleapp.ui.components.Segment
 import com.glia.exampleapp.ui.components.SegmentedControl
 import com.glia.exampleapp.ui.components.Sheet
+import com.glia.exampleapp.ui.components.drawCheckerboard
 import com.glia.exampleapp.ui.theme.AppColors
 import com.glia.widgets.authentication.Authentication
 
@@ -189,7 +196,7 @@ private fun QueueRow(queueId: String, edit: Edit, onOpenQueues: () -> Unit) {
 private fun AuthenticationSection(draft: GliaConfiguration, edit: Edit) {
     FormSection("Authentication") {
         row {
-            FormTextPicker(
+            FormPicker(
                 title = "Behavior During Engagement",
                 selected = draft.authenticationBehavior,
                 options = Authentication.Behavior.entries,
@@ -232,7 +239,7 @@ private fun FeaturesSection(draft: GliaConfiguration, edit: Edit) {
         }
         if (draft.useRemoteConfiguration) {
             row {
-                FormTextPicker(
+                FormPicker(
                     title = "Configuration",
                     selected = draft.remoteConfiguration,
                     options = RemoteConfiguration.entries,
@@ -258,39 +265,54 @@ private fun FeaturesSection(draft: GliaConfiguration, edit: Edit) {
 
 @Composable
 private fun ThemeColorsSection(draft: GliaConfiguration, edit: Edit) {
+    var pickedColor: ThemeColor? by rememberSaveable { mutableStateOf(null) }
+
     FormSection("Theme Colors") {
         ThemeColor.entries.forEach { color ->
             row {
-                FormPicker(
-                    title = color.title,
-                    options = PaletteColor.entries,
-                    testTag = TestTags.AndroidOnly.themeColor(color.name.lowercase()),
-                    onSelect = { edit { copy(themeColors = themeColors.with(color, it)) } },
-                    optionLabel = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ColorCircle(it)
-                            Text(it.title, fontSize = 17.sp)
-                        }
-                    }
+                FormRow(
+                    Modifier
+                        .testTag(TestTags.AndroidOnly.themeColor(color.name.lowercase()))
+                        .clickable(role = Role.Button) { pickedColor = color }
                 ) {
-                    val selected = draft.themeColors[color]
-                    if (selected == PaletteColor.DEFAULT) Text(selected.title, color = AppColors.secondaryLabel, fontSize = 17.sp)
-                    ColorCircle(selected)
+                    Text(color.title, Modifier.weight(1f), fontSize = 17.sp)
+                    if (draft.themeColors[color] == null) Text("Default", color = AppColors.secondaryLabel, fontSize = 17.sp)
+                    ColorCircle(draft.colorOf(color))
                 }
             }
         }
     }
+
+    pickedColor?.let { color ->
+        fun select(value: Int?): Unit = edit { copy(themeColors = themeColors.with(color, value)) }
+
+        ColorPickerSheet(
+            color = draft.colorOf(color),
+            onColorChange = ::select,
+            onReset = {
+                select(null)
+                pickedColor = null
+            },
+            onDismiss = { pickedColor = null }
+        )
+    }
 }
 
+/** The selected color, or the one the SDK uses without it. */
 @Composable
-private fun ColorCircle(color: PaletteColor) {
+private fun GliaConfiguration.colorOf(color: ThemeColor): Int =
+    themeColors[color] ?: color.defaultColor?.let { colorResource(it).toArgb() } ?: Color.White.toArgb()
+
+@Composable
+private fun ColorCircle(@ColorInt color: Int) {
     Box(
         Modifier
             .size(28.dp)
             .border(3.dp, rainbow, CircleShape)
             .padding(5.dp)
             .clip(CircleShape)
-            .background(color.argb?.let(::Color) ?: Color.White)
+            .drawBehind { drawCheckerboard() }
+            .background(Color(color))
     )
 }
 

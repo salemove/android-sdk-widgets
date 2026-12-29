@@ -197,14 +197,7 @@ fun FormSwitch(title: String, isChecked: Boolean, testTag: String, onCheckedChan
 
 /** A row that opens a menu with [options]. */
 @Composable
-fun <T> FormPicker(
-    title: String,
-    options: List<T>,
-    testTag: String,
-    onSelect: (T) -> Unit,
-    optionLabel: @Composable (T) -> Unit,
-    selectedLabel: @Composable () -> Unit
-) {
+fun <T> FormPicker(title: String, selected: T, options: List<T>, label: (T) -> String, testTag: String, onSelect: (T) -> Unit) {
     var isExpanded: Boolean by remember { mutableStateOf(false) }
     FormRow(
         Modifier
@@ -213,11 +206,14 @@ fun <T> FormPicker(
     ) {
         Text(title, Modifier.weight(1f), fontSize = 17.sp)
         Box {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) { selectedLabel() }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label(selected), color = AppColors.blue, fontSize = 17.sp)
+                Icon(painterResource(R.drawable.app_ic_unfold), contentDescription = null, Modifier.size(18.dp), AppColors.blue)
+            }
             AppMenu(isExpanded, onDismiss = { isExpanded = false }) {
                 options.forEach { option ->
                     DropdownMenuItem(
-                        text = { optionLabel(option) },
+                        text = { Text(label(option), fontSize = 17.sp) },
                         onClick = {
                             isExpanded = false
                             onSelect(option)
@@ -226,14 +222,6 @@ fun <T> FormPicker(
                 }
             }
         }
-    }
-}
-
-@Composable
-fun <T> FormTextPicker(title: String, selected: T, options: List<T>, label: (T) -> String, testTag: String, onSelect: (T) -> Unit) {
-    FormPicker(title, options, testTag, onSelect, optionLabel = { Text(label(it), fontSize = 17.sp) }) {
-        Text(label(selected), color = AppColors.blue, fontSize = 17.sp)
-        Icon(painterResource(R.drawable.app_ic_unfold), contentDescription = null, Modifier.size(18.dp), AppColors.blue)
     }
 }
 

@@ -3,6 +3,7 @@ package com.glia.exampleapp.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import androidx.core.graphics.toColorInt
 import com.glia.exampleapp.R
 import com.glia.widgets.authentication.Authentication
 
@@ -31,7 +32,9 @@ class ConfigurationRepository(private val context: Context) {
             suppressPushPermission = preferences.getBoolean(SUPPRESS_PUSH_PERMISSION, defaults.suppressPushPermission),
             isBubbleInsideAppEnabled = preferences.getBoolean(BUBBLE_INSIDE_APP, defaults.isBubbleInsideAppEnabled),
             isBubbleOutsideAppEnabled = preferences.getBoolean(BUBBLE_OUTSIDE_APP, defaults.isBubbleOutsideAppEnabled),
-            themeColors = themeColors(),
+            themeColors = ThemeColor.entries.fold(defaults.themeColors) { colors, color ->
+                colors.with(color, savedColor(color))
+            },
             useRemoteConfiguration = preferences.getBoolean(USE_REMOTE_CONFIGURATION, defaults.useRemoteConfiguration),
             remoteConfiguration = RemoteConfiguration.fromTitle(preferences.getString(REMOTE_CONFIGURATION, null)),
             useDefaultQueue = preferences.getBoolean(USE_DEFAULT_QUEUE, defaults.useDefaultQueue),
@@ -48,12 +51,9 @@ class ConfigurationRepository(private val context: Context) {
         )
     }
 
-    private fun themeColors(): ThemeColors {
-        if (!preferences.getBoolean(OLD_THEME_COLORS_SWITCH, true)) return ThemeColors()
-        return ThemeColor.entries.fold(ThemeColors()) { colors, color ->
-            colors.with(color, PaletteColor.fromPrefValue(preferences.getString(color.prefKey, null)))
-        }
-    }
+    // The previous test app saved names such as "red" here. They are not colors now, so the default applies.
+    private fun savedColor(color: ThemeColor): Int? =
+        preferences.getString(color.prefKey, null)?.takeIf { it.startsWith("#") }?.toColorInt()
 
     // Commits at once, because the app may restart its process right after a save.
     fun save(configuration: GliaConfiguration): Unit = preferences.edit(commit = true) {
@@ -70,8 +70,7 @@ class ConfigurationRepository(private val context: Context) {
         putBoolean(SUPPRESS_PUSH_PERMISSION, configuration.suppressPushPermission)
         putBoolean(BUBBLE_INSIDE_APP, configuration.isBubbleInsideAppEnabled)
         putBoolean(BUBBLE_OUTSIDE_APP, configuration.isBubbleOutsideAppEnabled)
-        remove(OLD_THEME_COLORS_SWITCH)
-        ThemeColor.entries.forEach { putString(it.prefKey, configuration.themeColors[it].prefValue) }
+        ThemeColor.entries.forEach { putString(it.prefKey, configuration.themeColors[it]?.toHexColor()) }
         putBoolean(USE_REMOTE_CONFIGURATION, configuration.useRemoteConfiguration)
         putString(REMOTE_CONFIGURATION, configuration.remoteConfiguration.title)
         putBoolean(USE_DEFAULT_QUEUE, configuration.useDefaultQueue)
@@ -110,9 +109,6 @@ class ConfigurationRepository(private val context: Context) {
         private const val AUTO_CONFIGURE = "auto_configure"
         private const val AUTHENTICATION_BEHAVIOR = "authentication_behavior"
         private const val STOP_PUSH_ON_DEAUTH = "stop_push_on_deauth"
-
-        // The previous test app could turn its saved colors off without removing them.
-        private const val OLD_THEME_COLORS_SWITCH = "remote_theme_toggle"
         private const val BEHAVIOR_FORBIDDEN = "forbidden_during_engagement"
         private const val BEHAVIOR_ALLOWED = "allowed_during_engagement"
 

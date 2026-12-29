@@ -2,6 +2,7 @@ package com.glia.exampleapp.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Color
 import com.glia.exampleapp.R
 import com.glia.widgets.Region
 import com.glia.widgets.authentication.Authentication
@@ -46,7 +47,7 @@ class ConfigurationRepositoryTest {
             suppressPushPermission = true,
             isBubbleInsideAppEnabled = false,
             isBubbleOutsideAppEnabled = false,
-            themeColors = ThemeColors().with(ThemeColor.BACKGROUND, PaletteColor.DARK_CYAN),
+            themeColors = ThemeColors().with(ThemeColor.BACKGROUND, 0x8000748B.toInt()),
             useRemoteConfiguration = true,
             remoteConfiguration = RemoteConfiguration.SAMPLE,
             useDefaultQueue = true,
@@ -83,14 +84,19 @@ class ConfigurationRepositoryTest {
     }
 
     @Test
-    fun `colors turned off in the previous test app stay off until new ones are saved`() {
-        preferences.edit().putBoolean("remote_theme_toggle", false).putString(ThemeColor.PRIMARY.prefKey, PaletteColor.RED.prefValue).commit()
+    fun `a color name saved by the previous test app is the default color`() {
+        preferences.edit().putString(ThemeColor.PRIMARY.prefKey, "red").commit()
+
         assertEquals(ThemeColors(), repository.load().themeColors)
+    }
 
-        val colors = ThemeColors().with(ThemeColor.SECONDARY, PaletteColor.WHITE)
-        repository.save(repository.load().copy(themeColors = colors))
+    @Test
+    fun `a color returned to the default is no longer saved`() {
+        repository.save(repository.load().copy(themeColors = ThemeColors().with(ThemeColor.PRIMARY, Color.RED)))
 
-        assertEquals(colors, repository.load().themeColors)
+        repository.save(repository.load().copy(themeColors = ThemeColors()))
+
+        assertFalse(preferences.contains(ThemeColor.PRIMARY.prefKey))
     }
 
     @Test
@@ -103,7 +109,7 @@ class ConfigurationRepositoryTest {
             suppressPushPermission = true,
             isBubbleInsideAppEnabled = true,
             isBubbleOutsideAppEnabled = false,
-            themeColors = ThemeColors().with(ThemeColor.PRIMARY, PaletteColor.RED)
+            themeColors = ThemeColors().with(ThemeColor.PRIMARY, Color.RED)
         ).toWidgetsConfig(context)
 
         assertEquals("site", config.siteId)
@@ -113,7 +119,7 @@ class ConfigurationRepositoryTest {
         assertEquals(true, config.suppressPushNotificationsPermissionRequestDuringAuthentication)
         assertEquals(true, config.enableBubbleInsideApp)
         assertEquals(false, config.enableBubbleOutsideApp)
-        assertEquals(ThemeColors().with(ThemeColor.PRIMARY, PaletteColor.RED).toJson(), config.uiJsonRemoteConfig)
+        assertEquals(ThemeColors().with(ThemeColor.PRIMARY, Color.RED).toJson(), config.uiJsonRemoteConfig)
     }
 
     @Test
@@ -141,6 +147,6 @@ class ConfigurationRepositoryTest {
         assertFalse(applied.copy(authenticationBehavior = Authentication.Behavior.FORBIDDEN_DURING_ENGAGEMENT).needsRestartAfter(applied))
         assertTrue(applied.copy(siteId = "other").needsRestartAfter(applied))
         assertTrue(applied.copy(isBubbleInsideAppEnabled = false).needsRestartAfter(applied))
-        assertTrue(applied.copy(themeColors = ThemeColors().with(ThemeColor.PRIMARY, PaletteColor.RED)).needsRestartAfter(applied))
+        assertTrue(applied.copy(themeColors = ThemeColors().with(ThemeColor.PRIMARY, Color.RED)).needsRestartAfter(applied))
     }
 }

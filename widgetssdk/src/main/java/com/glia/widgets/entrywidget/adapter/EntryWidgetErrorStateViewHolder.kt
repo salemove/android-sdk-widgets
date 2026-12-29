@@ -5,6 +5,7 @@ import androidx.core.view.isVisible
 import com.glia.widgets.R
 import com.glia.widgets.databinding.EntryWidgetErrorItemBinding
 import com.glia.widgets.entrywidget.EntryWidgetContract
+import com.glia.widgets.helper.applyGliaThemeFont
 import com.glia.widgets.helper.setLocaleText
 import com.glia.widgets.view.unifiedui.applyButtonTheme
 import com.glia.widgets.view.unifiedui.applyTextTheme
@@ -20,6 +21,9 @@ internal class EntryWidgetErrorStateViewHolder(
 ) : EntryWidgetAdapter.ViewHolder(binding.root) {
 
     init {
+        // The button has no textAppearance of its own, so MaterialButton takes the theme font itself
+        itemView.context.applyGliaThemeFont(binding.title, binding.description)
+
         errorTitleTheme?.let { binding.title.applyTextTheme(it) }
         errorMessageTheme?.let { binding.description.applyTextTheme(it) }
         errorButtonTheme?.let { binding.button.applyButtonTheme(it) }

@@ -5,6 +5,7 @@ import androidx.core.view.isVisible
 import com.glia.widgets.R
 import com.glia.widgets.databinding.EntryWidgetCallVisualizerItemBinding
 import com.glia.widgets.entrywidget.EntryWidgetContract
+import com.glia.widgets.helper.applyGliaThemeFont
 import com.glia.widgets.helper.setLocaleHint
 import com.glia.widgets.helper.setLocaleText
 import com.glia.widgets.view.unifiedui.applyImageColorTheme
@@ -18,6 +19,9 @@ internal class EntryWidgetCallVisualizerItemViewHolder(
 ) : EntryWidgetAdapter.ViewHolder(binding.root) {
 
     init {
+        // The title has no textAppearance, so it gets the theme font from the layout
+        itemView.context.applyGliaThemeFont(binding.description)
+
         itemTheme?.let {
             binding.root.applyLayerTheme(it.background)
             binding.title.applyTextTheme(it.title)

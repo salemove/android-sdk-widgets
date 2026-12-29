@@ -154,6 +154,9 @@ These need no action, but screens can look different after the upgrade.
   stay on the SDK defaults.
 - **The overlay bubble reads the top-level `bubble` remote JSON key.** It used to read
   `chatScreen.bubble`.
+- **All entry widget texts follow a `fontFamily` that points at a font resource.** Descriptions, error
+  texts, the unread badge and "Powered by" used to keep the default font, and so did the item titles
+  in an activity that is not an `AppCompatActivity`.
 - **The image preview resolves `GliaTheme`**, as described in
   [What changed and why](#what-changed-and-why).
 

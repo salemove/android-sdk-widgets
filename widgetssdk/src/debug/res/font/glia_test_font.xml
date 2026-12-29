@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lists no fonts, so that no binary is needed. Tests that load it have to stub `ResourcesCompat.getFont`. -->
+<font-family />

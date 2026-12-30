@@ -31,9 +31,18 @@ internal class LifecycleEventUseCaseImpl(
         // UNKNOWN is EngagementTypeUseCase's fallback for "no chat/audio/video media" - which
         // includes having no ongoing engagement at all (e.g. right after SDK init, or after an
         // engagement ends). Filtered out so idle state doesn't get reported as "ongoing".
-        val mediaTypeEvents = engagementTypeUseCase()
-            .filter { it != MediaType.UNKNOWN }
+        val knownMediaTypes = engagementTypeUseCase().filter { it != MediaType.UNKNOWN }
+
+        // Only an ended state lets the same media type be reported again, for the next engagement.
+        // EngagementTypeUseCase's own UNKNOWN can't do that: it also comes within one engagement,
+        // for example when an authentication restarts a call.
+        val mediaTypeResets = engagementStateUseCase()
+            .filter { it is State.EngagementEnded }
+            .map { MediaType.UNKNOWN }
+
+        val mediaTypeEvents = Flowable.merge(mediaTypeResets, knownMediaTypes)
             .distinctUntilChanged()
+            .filter { it != MediaType.UNKNOWN }
             .map<LifecycleEvent> { LifecycleEvent.EngagementOngoing(it) }
 
         return Flowable.merge(stateEvents, mediaTypeEvents)

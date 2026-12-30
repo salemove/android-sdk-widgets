@@ -4,7 +4,7 @@ Android UI library (AAR) for customer engagement widgets - chat, audio/video cal
 
 **iOS Counterpart**: [ios-sdk-widgets](https://github.com/salemove/ios-sdk-widgets) - Reference for cross-platform feature parity
 
-**Language**: Kotlin preferred, Java legacy exists. No Jetpack Compose - traditional View system only.
+**Language**: Kotlin preferred, Java legacy exists. No Jetpack Compose in the SDK - traditional View system only. Only the test app (`app/`) uses Compose.
 
 **GitHub Operations**: Use `/gh` skill for PRs, issues, and CI status.
 **Device work**: Drive phones and emulators with the `android` CLI. Before the first device command of a session, run `android --help` and `android <command> --help`. The CLI gains commands faster than the android-cli skill, which still shows `adb shell input`. Ignore that part. Read the screen with `android layout` and act by selector, not by coordinates: `android input tap "text=Send"`, `android input text "hello" "id=chat_input"`, `android input key back`. Selectors match substrings, so `id=mute_button` also matches `mute_button_label`. Anchor them with a regex: `id=/:id\/mute_button$/`. Use `android screen capture` only when the layout lacks the element. Use adb only for what the CLI lacks, such as `svc wifi|data`, `logcat` and `am start` with a deep link. To run or test the test app, use the `test-app` skill.

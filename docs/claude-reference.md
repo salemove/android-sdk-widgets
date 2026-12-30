@@ -244,7 +244,6 @@ All of the following pins have WHY comments in `gradle/libs.versions.toml` and m
 - `dokka 2.2.0` — Kotlin and Dokka must share the same minor version (project is on Kotlin 2.2.21).
 - `paparazzi 2.0.0-alpha05` — older-than-alpha04 versions reference `BaseExtension`, which AGP 9 removed; alpha05 is still built against its own bundled Kotlin compiler (unrelated to the project's Kotlin pin) and only raises its internal Gradle requirement to 9.3.1. Keep the HTML-test-reports workaround in `widgetssdk/build.gradle` regardless of Paparazzi version.
 - `coil 3.3.0` — 3.4.0 pulls `kotlin-stdlib` 2.3.10, raising the integrator's minimum Kotlin to 2.2.0; 3.5.0 ships Kotlin 2.4.0 metadata, unreadable by the project's Kotlin 2.2.21 compiler.
-- `ktor 3.4.3` — 3.5.x is built on Kotlin 2.3.21, above the project's 2.2.21 pin.
 - `leakcanary 3.0-alpha-8` — 3.0-alpha-9 ships an `<adaptive-icon>` resource requiring `sdk 26`, which breaks AAPT resource linking at this project's `minSdk 24`.
 
 Prove a version change with a real build, not release notes. Run, for example, `./gradlew :app:assembleDebug` and `./gradlew :widgetssdk:checkDebugAarMetadata --rerun-tasks`. Capture the exit code with `cmd > log 2>&1; echo $?`, because piping into `tail` hides a failure.

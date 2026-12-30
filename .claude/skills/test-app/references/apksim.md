@@ -58,7 +58,7 @@ The `android` UI commands need an instrumentation server that apksim cannot run.
 | `am start -a VIEW -d ...` without a package | add `-p com.glia.exampleapp.debug` |
 | `adb logcat` (not tested) | `sim logcat glia` |
 
-Never read the views or take a screenshot while the Authenticate dialog or the Settings screen is open, because the dump and the image hold the token or the IDs. To confirm the dialog, dump the views and run `python3 -I .claude/skills/test-app/scripts/views.py "$TMPDIR/views.json" android:id/button1`. It prints only the coordinates to tap. Never run views.py without a label then, because that lists every text. Delete the dump right after with `rm "$TMPDIR/views.json"`.
+Never read the views or take a screenshot while the Authenticate dialog or the Settings screen is open, because the dump and the image hold the token or the IDs. To confirm the dialog, dump the views and run `python3 -I .claude/skills/test-app/scripts/views.py "$TMPDIR/views.json" create_authentication_alert_button`. It prints only the coordinates to tap. Never run views.py without a label then, because that lists every text. Delete the dump right after with `rm "$TMPDIR/views.json"`.
 
 Do not run `am instrument` against apksim. It replaces the running app and leaves a stray engine process.
 

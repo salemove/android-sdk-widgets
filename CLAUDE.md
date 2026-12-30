@@ -73,7 +73,8 @@ data flow through the Core SDK. The Glia libraries it embeds:
 - RxJava is the reactive library. The one exception is the chat bubble: `ChatBubbleController` publishes a `StateFlow` and its hosts collect it with coroutines. Its inputs stay RxJava. Do not add coroutines to other features without agreeing on it first.
 - Never hardcode colors, dimensions, or strings — use the theme system and string resources (prefix `glia_`, wrap in `LocaleString`). Theming is two layered mechanisms: `?attr/glia*` in layouts (composed by `helper/GliaThemeOverlays.kt`) with the JSON Unified theme applied last. **Adding a View or widget: read "Theming a new View or widget" in [unifiedui/CLAUDE.md](widgetssdk/src/main/java/com/glia/widgets/view/unifiedui/CLAUDE.md) first** — put the value in the layout unless one of the four listed reasons forces a code-side read.
 - Never introduce a new singleton class — add dependencies to the `Dependencies` object.
-- Never use Jetpack Compose — traditional View system only.
+- Never use Jetpack Compose in the SDK — traditional View system only. The test app (`app/`) is the exception: its own UI is Compose.
+- The test app mirrors the iOS `GliaTestApp`: same screens, texts and element ids. Ids live in `app/src/main/java/com/glia/exampleapp/ui/TestTags.kt`; an id shared with iOS must not change on one platform only, because the acceptance tests use it. Prefix new app drawables with `app_`, because an app drawable silently replaces the SDK one with the same name.
 - Never write new classes in Java — all new code must be Kotlin. When touching an existing Java file for a small, self-contained change, migrate it to Kotlin in the same PR if doing so fits the task's context; leave large/high-churn Java files (e.g., `ControllerFactory.java`, `UseCaseFactory.java`, `RepositoryFactory.java`) for coordinated migration.
 - Always dispose `CompositeDisposable` in `onDestroy(retain = false)`, not in `onPause` or unconditional `onDestroy`.
 - Always declare explicit return types on Kotlin functions and class/file-level variables; local variables may use inference.
@@ -97,7 +98,7 @@ widgetssdk/             # Published AAR → see widgetssdk/CLAUDE.md
 │   └── helper/, view/  # Shared helpers, legacy UI base classes
 ├── src/test/           # Unit tests (MockK + Mockito-Kotlin, JUnit 4, Robolectric)
 └── src/testSnapshot/   # Paparazzi snapshot tests (custom build type) → see testSnapshot/CLAUDE.md
-app/                    # Demo app (compileSdk 37; release consumes locally-published SNAPSHOT)
+app/                    # Test app, Jetpack Compose, mirrors the iOS GliaTestApp (compileSdk 37; release consumes locally-published SNAPSHOT)
 lint_checker/           # Custom lint: UndocumentedApiIssue at ERROR severity
 scripts/                # version-updater.gradle, direct-core.gradle, changelog, git-hooks setup
 .git-hooks/             # pre-commit (gitleaks + trufflehog), pre-push (git-lfs)

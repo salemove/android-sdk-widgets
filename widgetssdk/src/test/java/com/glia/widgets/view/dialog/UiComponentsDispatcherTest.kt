@@ -65,6 +65,17 @@ internal class UiComponentsDispatcherTest {
     }
 
     @Test
+    fun `finishActivities will produce FinishActivities state`() {
+        val state = dispatcher.state.test()
+
+        state.assertEmpty().assertNotComplete()
+
+        dispatcher.finishActivities()
+
+        state.assertCurrentValue(Predicate { it.value is UiComponentsDispatcher.State.FinishActivities })
+    }
+
+    @Test
     fun `launchChatScreen will produce LaunchChatScreen state`() {
         val state = dispatcher.state.test()
 

@@ -1,6 +1,8 @@
 package com.glia.widgets.internal.notification.device
 
 import android.app.Application
+import android.app.PendingIntent
+import android.content.Intent
 import android.mock
 import android.os.Build
 import android.unMock
@@ -79,6 +81,24 @@ class NotificationManagerTest {
         val stopped = shadowOf(application).nextStoppedService
         assertEquals(CallForegroundService::class.java.name, stopped?.component?.className)
         assertNull(systemNotificationManager().getNotification(NotificationFactory.CALL_NOTIFICATION_ID))
+    }
+
+    @Test
+    fun `removeMessageNotifications removes message notifications and keeps the call notification`() {
+        val contentIntent = PendingIntent.getActivity(application, 0, Intent(), PendingIntent.FLAG_IMMUTABLE)
+        manager.createSecureMessagingChannel()
+        manager.createInteractionChannel()
+        manager.showCallNotification(audioCall)
+        manager.showSecureMessageNotification("message", contentIntent)
+        manager.showInteractionNotification("message", contentIntent)
+        assertNotNull(systemNotificationManager().getNotification(NotificationFactory.SECURE_MESSAGING_NOTIFICATION_ID))
+        assertNotNull(systemNotificationManager().getNotification(NotificationFactory.INTERACTION_NOTIFICATION_ID))
+
+        manager.removeMessageNotifications()
+
+        assertNull(systemNotificationManager().getNotification(NotificationFactory.SECURE_MESSAGING_NOTIFICATION_ID))
+        assertNull(systemNotificationManager().getNotification(NotificationFactory.INTERACTION_NOTIFICATION_ID))
+        assertNotNull(systemNotificationManager().getNotification(NotificationFactory.CALL_NOTIFICATION_ID))
     }
 
     private fun systemNotificationManager() = shadowOf(application.getSystemService(android.app.NotificationManager::class.java))

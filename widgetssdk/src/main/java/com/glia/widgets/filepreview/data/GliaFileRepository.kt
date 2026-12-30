@@ -10,6 +10,7 @@ internal interface GliaFileRepository {
     fun isReadyForPreview(attachmentFile: AttachmentFile): Boolean
     fun loadImageFromCache(fileName: String): Maybe<Bitmap>
     fun putImageToCache(fileName: String, bitmap: Bitmap)
+    fun clearImageCache()
     fun loadImageFromDownloads(fileName: String): Maybe<Bitmap>
     fun putImageToDownloads(fileName: String, bitmap: Bitmap): Completable
     fun loadImageFileFromNetwork(attachmentFile: AttachmentFile): Maybe<InputStream>

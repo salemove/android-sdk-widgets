@@ -1426,6 +1426,77 @@ class EngagementRepositoryTest {
     }
 
     @Test
+    fun `reset clears a transferred secure conversation locally without ending it`() {
+        mockTransferredSecureConversation()
+
+        repository.engagementState.test().apply {
+            repository.reset()
+
+            assertValuesOnly(State.TransferredToSecureConversation, State.EngagementEnded(endAction = EndAction.ClearStateRegular))
+        }
+        assertFalse(repository.isTransferredSecureConversation)
+        verify(exactly = 0) { engagement.end(any()) }
+    }
+
+    @Test
+    fun `reset while queuing forgets the transferred secure conversation`() {
+        mockTransferredSecureConversation()
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of("queue_id"))
+        repository.queueForEngagement(MediaType.TEXT, true)
+        queueTicketCallbackSlot.captured.accept(mockk(relaxed = true) { every { id } returns "ticket_id" })
+
+        repository.reset()
+
+        repository.engagementState.test().assertValuesOnly(State.NoEngagement)
+        verifyEngagementForgotten()
+        verify { queueRepository.relevantQueueId }
+        verify(exactly = 1) { core.queueForEngagement("queue_id", MediaType.TEXT, null, any(), true, any()) }
+        verify(exactly = 1) { core.subscribeToQueueTicketUpdates("ticket_id", any()) }
+        verify(exactly = 0) { core.cancelQueueTicket(any(), any()) }
+    }
+
+    @Test
+    fun `reset while pre-queuing forgets the transferred secure conversation and cancels a late ticket`() {
+        mockTransferredSecureConversation()
+        every { queueRepository.relevantQueueId } returns Single.just(Optional.of("queue_id"))
+        repository.queueForEngagement(MediaType.TEXT, true)
+
+        repository.reset()
+        repository.engagementState.test().assertValuesOnly(State.QueueingCanceled)
+        verifyEngagementForgotten()
+        queueTicketCallbackSlot.captured.accept(mockk(relaxed = true) { every { id } returns "ticket_id" })
+
+        verify { queueRepository.relevantQueueId }
+        verify(exactly = 1) { core.queueForEngagement("queue_id", MediaType.TEXT, null, any(), true, any()) }
+        verify(exactly = 1) { core.cancelQueueTicket("ticket_id", any()) }
+    }
+
+    private fun mockTransferredSecureConversation() {
+        engagementState = mockk(relaxUnitFun = true) {
+            every { isLiveEngagementTransferredToSecureConversation } returns true
+        }
+        media = mockk(relaxUnitFun = true) {
+            every { currentCameraDevice } returns mockk(relaxUnitFun = true)
+        }
+        chat = mockk(relaxUnitFun = true)
+        engagement = mockk<OmnicoreEngagement>(relaxUnitFun = true)
+        every { engagement.state } returns engagementState
+        every { engagement.media } returns media
+        every { engagement.chat } returns chat
+
+        omniCoreEngagementCallbackSlot.captured.accept(engagement as OmnicoreEngagement)
+        assertTrue(repository.isTransferredSecureConversation)
+    }
+
+    private fun verifyEngagementForgotten() {
+        // With no engagement held, ending it does nothing
+        repository.endEngagement()
+
+        verify(exactly = 1) { engagement.off(Engagement.Events.END, any()) }
+        verify(exactly = 0) { engagement.end(any()) }
+    }
+
+    @Test
     fun `muteVisitorAudio will mute audio when it is present`() {
         mockEngagementAndStart()
         repository.muteVisitorAudio()

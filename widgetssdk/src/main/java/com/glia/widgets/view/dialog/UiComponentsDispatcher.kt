@@ -21,12 +21,14 @@ internal interface UiComponentsDispatcher {
 
     // Activity
     fun launchChatScreen(intention: Intention)
+    fun finishActivities()
 
     sealed interface State {
         data object DismissDialog : State
         data class NotificationPermissionDialog(val onAllow: () -> Unit) : State
         data class ShowSnackBar(@param:StringRes val messageResId: Int) : State
         data class LaunchChatScreen(val intention: Intention) : State
+        data object FinishActivities : State
     }
 }
 
@@ -42,4 +44,6 @@ internal class UiComponentsDispatcherImpl : UiComponentsDispatcher {
     override fun showSnackBar(messageResId: Int) = _state.onNext(UiComponentsDispatcher.State.ShowSnackBar(messageResId))
 
     override fun launchChatScreen(intention: Intention) = _state.onNext(UiComponentsDispatcher.State.LaunchChatScreen(intention))
+
+    override fun finishActivities() = _state.onNext(UiComponentsDispatcher.State.FinishActivities)
 }

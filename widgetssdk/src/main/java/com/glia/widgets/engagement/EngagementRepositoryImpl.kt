@@ -169,10 +169,29 @@ internal class EngagementRepositoryImpl(
         _isSecureMessagingRequested = false
 
         when (currentState) {
-            is State.Queuing -> dropQueueTicketLocally()
-            is State.PreQueuing -> cancelQueuing()
-            else -> ensureNotScTransferredEngagement(::clearState)
+            is State.Queuing -> {
+                dropQueueTicketLocally()
+                forgetEngagement()
+            }
+
+            is State.PreQueuing -> {
+                cancelQueuing()
+                forgetEngagement()
+            }
+
+            // Also clears a transferred secure conversation. It is only forgotten here, not ended.
+            else -> currentEngagement?.run(::clearState)
         }
+    }
+
+    /**
+     * A transferred secure conversation can be held while queueing. Emits no state, because `QueueingCanceled`
+     * has to stay current for a late queue ticket to be cancelled.
+     */
+    private fun forgetEngagement() {
+        val engagement = currentEngagement ?: return
+        currentEngagement = null
+        unsubscribeAndResetState(engagement)
     }
 
     /**

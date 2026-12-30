@@ -190,6 +190,49 @@ internal class UiComponentsActivityWatcherTest {
         verify { activityLauncher.launchChat(activity, Intention.SC_CHAT) }
     }
 
+    @Test
+    fun `handleState will dismiss the dialog and finish activities when state is FinishActivities`() {
+        val dialog: AlertDialog = mockk(relaxed = true)
+        every { Dialogs.showPushNotificationsPermissionDialog(any(), any()) } returns dialog
+        watcher.onActivityResumed(mockkActivity())
+        stateFlowable.onNext(mockkOneTimeEvent(UiComponentsDispatcher.State.NotificationPermissionDialog({ })))
+
+        stateFlowable.onNext(mockkOneTimeEvent(UiComponentsDispatcher.State.FinishActivities))
+
+        verify { dialog.dismiss() }
+        verify(exactly = 1) { activityManager.finishActivities() }
+    }
+
+    @Test
+    fun `handleState will finish activities when the app is in the background`() {
+        val activity = mockkActivity()
+        watcher.onActivityResumed(activity)
+        watcher.onActivityPaused(activity)
+
+        stateFlowable.onNext(mockkOneTimeEvent(UiComponentsDispatcher.State.FinishActivities))
+
+        verify(exactly = 1) { activityManager.finishActivities() }
+    }
+
+    @Test
+    fun `handleState will finish activities when the resumed activity is finishing`() {
+        watcher.onActivityResumed(mockkActivity(isFinishing = true))
+
+        stateFlowable.onNext(mockkOneTimeEvent(UiComponentsDispatcher.State.FinishActivities))
+
+        verify(exactly = 1) { activityManager.finishActivities() }
+    }
+
+    @Test
+    fun `handleState will not finish activities again when another screen is opened later`() {
+        watcher.onActivityResumed(mockkActivity())
+        stateFlowable.onNext(OneTimeEvent(UiComponentsDispatcher.State.FinishActivities))
+
+        watcher.onActivityResumed(mockkActivity())
+
+        verify(exactly = 1) { activityManager.finishActivities() }
+    }
+
     private fun mockkActivity(isFinishing: Boolean = false) = mockk<CallActivity>(relaxed = true) {
         every { this@mockk.isFinishing } returns isFinishing
     }

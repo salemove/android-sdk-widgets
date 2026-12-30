@@ -47,6 +47,9 @@ interface Authentication {
     /**
      * De-authenticates the visitor.
      *
+     * On success, closes all open SDK screens and clears unsent messages and attachments.
+     * When it fails, the visitor stays authenticated and the screens stay open.
+     *
      * @param stopPushNotifications whether to unsubscribe from receiving push notifications for the de-authenticated visitor
      * (null for success or GliaException for error).
      * @param onComplete Callback invoked when the update operation is successfully completed.

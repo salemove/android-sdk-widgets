@@ -15,4 +15,7 @@ internal interface INotificationManager {
     fun createSecureMessagingChannel()
     fun showInteractionNotification(content: String, contentIntent: PendingIntent)
     fun createInteractionChannel()
+
+    // Removes the secure message and interaction notifications. The call notification stays.
+    fun removeMessageNotifications()
 }

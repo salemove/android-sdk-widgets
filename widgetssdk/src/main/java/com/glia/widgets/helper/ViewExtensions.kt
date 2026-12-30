@@ -32,7 +32,6 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.Accessibilit
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.core.widget.TextViewCompat
-import coil3.SingletonImageLoader
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -157,7 +156,7 @@ internal fun ImageView.load(
         .target(this)
         .build()
 
-    SingletonImageLoader.get(context).enqueue(request)
+    Dependencies.imageLoader(context).enqueue(request)
 }
 
 internal val View.layoutInflater: LayoutInflater get() = LayoutInflater.from(this.context)

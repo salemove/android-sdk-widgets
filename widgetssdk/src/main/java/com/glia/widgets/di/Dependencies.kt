@@ -2,10 +2,15 @@ package com.glia.widgets.di
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.content.Context
 import android.os.Build
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import coil3.ImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.memory.MemoryCache
 import com.glia.telemetry_lib.EventAttribute
 import com.glia.telemetry_lib.GliaLogger
 import com.glia.telemetry_lib.GliaTelemetry
@@ -75,7 +80,14 @@ import com.glia.widgets.view.head.ActivityWatcherForChatHead
 import com.glia.widgets.view.snackbar.liveobservation.ActivityWatcherForLiveObservation
 import com.glia.widgets.view.unifiedui.theme.UnifiedThemeManager
 import com.twilio.audioswitch.AudioSwitch
+import java.io.File
 
+
+@VisibleForTesting
+internal const val IMAGE_CACHE_DIR: String = "glia_image_cache"
+
+// Kept small, because the host app can have its own image cache next to this one
+private const val IMAGE_MEMORY_CACHE_PERCENT: Double = 0.1
 
 internal object Dependencies {
     @JvmStatic
@@ -85,7 +97,8 @@ internal object Dependencies {
     @JvmStatic
     lateinit var controllerFactory: ControllerFactory
         @VisibleForTesting set
-    private lateinit var notificationManager: INotificationManager
+    lateinit var notificationManager: INotificationManager
+        @VisibleForTesting set
 
     @JvmStatic
     lateinit var callVisualizerManager: CallVisualizerManager
@@ -158,7 +171,8 @@ internal object Dependencies {
     lateinit var repositoryFactory: RepositoryFactory
         @VisibleForTesting set
 
-    private val uiComponentsDispatcher: UiComponentsDispatcher by lazy { UiComponentsDispatcherImpl() }
+    @VisibleForTesting
+    val uiComponentsDispatcher: UiComponentsDispatcher by lazy { UiComponentsDispatcherImpl() }
 
     private val authenticationRequestCallback: () -> Unit
         get() = useCaseFactory.getRequestPushNotificationDuringAuthenticationUseCase(uiComponentsDispatcher)::invoke
@@ -181,6 +195,21 @@ internal object Dependencies {
     private val applicationLifecycleManager: ApplicationLifecycleManager by lazy {
         ApplicationLifecycleManager()
     }
+
+    private var imageLoader: ImageLoader? = null
+
+    /**
+     * The SDK's own image loader. Coil's singleton is shared with the host app, so clearing it on logout would
+     * also drop the host's images. The disk folder must be set, or Coil uses the one of its singleton.
+     */
+    @Synchronized
+    @JvmStatic
+    fun imageLoader(context: Context): ImageLoader = imageLoader ?: createImageLoader(context.applicationContext).also { imageLoader = it }
+
+    private fun createImageLoader(appContext: Context): ImageLoader = ImageLoader.Builder(appContext)
+        .memoryCache { MemoryCache.Builder().maxSizePercent(appContext, IMAGE_MEMORY_CACHE_PERCENT).build() }
+        .diskCache { DiskCache.Builder().directory(File(appContext.cacheDir, IMAGE_CACHE_DIR)).build() }
+        .build()
 
     @Synchronized
     @JvmStatic
@@ -393,9 +422,13 @@ internal object Dependencies {
         repositoryFactory.engagementRepository.reset()
 
         destroyControllers()
+        useCaseFactory.createClearVisitorDataUseCase(notificationManager).invoke()
+        controllerFactory.pushClickHandlerController.clearPendingClicks()
         //This function is called when the clear visitor session or de-authenticate is called
         //so these are the cases, where potentially the dialog can be shown
         uiComponentsDispatcher.dismissDialog()
+        // Without a live engagement nothing else closes the screens, and they still show the outgoing visitor's data
+        uiComponentsDispatcher.finishActivities()
     }
 
     fun destroyControllersAndResetQueueing() {

@@ -35,6 +35,12 @@ internal interface PushClickHandlerController {
      * Must be called once `GliaWidgets.init` has finished, to flush a launch parked before it.
      */
     fun onSdkInitialized()
+
+    /**
+     * Drops the clicks still waiting for initialization, authentication or an engagement, so a click made
+     * by the outgoing visitor doesn't open a screen for the next one.
+     */
+    fun clearPendingClicks()
 }
 
 // Intent extra that Firebase puts on every notification it delivers, used here to recognise a repeated call
@@ -142,6 +148,14 @@ internal class PushClickHandlerControllerImpl(
             pendingPushMessageType = null
             dispatchEngagementPushClick(it)
         }
+    }
+
+    override fun clearPendingClicks() {
+        pendingPn = null
+        pendingPushMessageType = null
+        engagementRestoreDisposable?.dispose()
+        engagementRestoreDisposable = null
+        // `handledMessageIds` stays, so a repeated call for an old notification is still ignored
     }
 
     private fun handleEngagementPushClick(pushMessageType: PushMessageType) {

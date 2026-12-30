@@ -119,6 +119,18 @@
         <item name="android:fontFamily">sans-serif-medium</item>
     </style>
 
+    <!--
+        Set only the un-prefixed `fontFamily`, as docs/theming-migration.md asks, once as a family name
+        and once as a font resource. Used by `EntryWidgetThemeFontTest`.
+    -->
+    <style name="Test.Glia.Customization.UnprefixedFontFamilyName" parent="">
+        <item name="fontFamily">cursive</item>
+    </style>
+
+    <style name="Test.Glia.Customization.FontResource" parent="">
+        <item name="fontFamily">@font/glia_test_font</item>
+    </style>
+
     <!-- A `GliaTheme` stand-in with a parent theme, which would replace the Glia screen's window attributes. -->
     <style name="Test.Glia.Customization.WithThemeParent" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="gliaBrandPrimaryColor">@color/glia_test_customization_brand</item>

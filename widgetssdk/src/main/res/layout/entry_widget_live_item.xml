@@ -21,7 +21,8 @@
         app:tint="?attr/gliaBrandPrimaryColor"
         tools:src="@drawable/ic_audio" />
 
-    <TextView
+    <!-- Not a plain TextView: fontFamily would be ignored in an integrator's non-AppCompat activity -->
+    <androidx.appcompat.widget.AppCompatTextView
         android:id="@+id/title"
         android:layout_width="0dp"
         android:layout_height="wrap_content"

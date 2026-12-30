@@ -8,7 +8,8 @@
     android:paddingTop="@dimen/glia_large"
     android:paddingBottom="@dimen/glia_large">
 
-    <ImageView
+    <!-- Not a plain ImageView: app:tint would be ignored in an integrator's non-AppCompat activity -->
+    <androidx.appcompat.widget.AppCompatImageView
         android:id="@+id/icon"
         android:layout_width="@dimen/glia_large_x_large"
         android:layout_height="@dimen/glia_large_x_large"

@@ -8,11 +8,19 @@ import com.glia.widgets.chat.adapter.holder.WebViewViewHolder.MobileActionCallba
 
 /**
  * The implementation of [CustomCardAdapter] allows displaying all card messages in WebViews.
+ *
+ * Cards cannot load remote content by default. To let them use images and requests from your own hosts, pass the hosts:
+ * ```
+ * GliaWidgets.setCustomCardAdapter(WebViewCardAdapter(listOf("images.example.com")))
+ * ```
+ * @param allowedHosts hosts that cards may load images from and send requests to, see [WebViewViewHolder].
  * @see CustomCardAdapter
  *
  * @see WebViewViewHolder
  */
-class WebViewCardAdapter : CustomCardAdapter() {
+class WebViewCardAdapter @JvmOverloads constructor(
+    private val allowedHosts: List<String> = emptyList()
+) : CustomCardAdapter() {
     private var mobileActionCallback: MobileActionCallback? = null
 
     /**
@@ -42,7 +50,7 @@ class WebViewCardAdapter : CustomCardAdapter() {
         inflater: LayoutInflater,
         viewType: Int
     ): CustomCardViewHolder {
-        val webViewViewHolder = WebViewViewHolder(parent)
+        val webViewViewHolder = WebViewViewHolder(parent, allowedHosts)
         webViewViewHolder.setMobileActionCallback(mobileActionCallback)
         return webViewViewHolder
     }

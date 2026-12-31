@@ -81,7 +81,7 @@ data flow through the Core SDK. The Glia libraries it embeds:
 - Always add or update unit tests for every changed layer; always run `recordSnapshots` + `verifySnapshots` for any UI change.
 - Never write a KDoc `[link]` that Dokka cannot resolve — the API-docs CI step (`./gradlew dokkaGeneratePublicationHtml`) fails on any warning. Generated classes (`R.*`, `BuildConfig`) and nested platform classes (e.g. `Resources.Theme`) never resolve; write those in backticks instead.
 - MockK and Mockito-Kotlin coexist in the test suite intentionally — do not migrate one to the other.
-- After changing any dependency version (`gradle/libs.versions.toml`, Core or Telemetry in `version.properties`), run `./gradlew :widgetssdk:checkIntegratorRequirements` and report the result, then offer `integrator-compat/run.sh` and state in the final summary whether it ran (skill `integrator-requirements`). Never skip the check silently. Never raise `integrator-compat/minimums.properties` without flagging it as a public requirement change.
+- After changing any dependency version (`gradle/libs.versions.toml`, Core or Telemetry in `version.properties`), run `./gradlew :widgetssdk:checkIntegratorRequirements` and report the result, then offer `integrator-compat/run.sh` and state in the final summary whether it ran (skill `integrator-requirements`). Never skip the check silently; CI runs both parts as well, but later. Never raise `integrator-compat/minimums.properties` without flagging it as a public requirement change.
 
 ## Directory Map
 

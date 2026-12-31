@@ -76,6 +76,98 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  # Fails when the SDK or a runtime dependency needs a newer toolchain than
+  # integrator-compat/minimums.properties declares.
+  integrator-scan:
+    name: Integrator requirements scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the PR merge commit and its base
+
+      # The scan passes when a PR raises the minimum together with the
+      # dependency, so point the reviewer at the change.
+      - name: Flag changed minimums
+        if: github.event_name == 'pull_request'
+        run: |
+          file=integrator-compat/minimums.properties
+          if ! git diff --quiet HEAD^1 HEAD -- "$file"; then
+            echo "::warning file=$file::Public requirement change: the integrator docs and release notes need an update too."
+          fi
+
+      # Read-only cache: the repository is at GitHub's cache size limit.
+      - uses: ./.github/actions/setup-android-build
+
+      - name: Scan the SDK and its runtime dependencies
+        run: ./gradlew :widgetssdk:checkIntegratorRequirements
+
+      - name: Add the report to the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          report=widgetssdk/build/reports/integrator-requirements.txt
+          if [[ -f "$report" ]]; then
+            { echo '```'; cat "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Builds a test app with each integrator toolchain in integrator-compat/profiles.
+  # The job always runs and decides itself whether to build: a job skipped because
+  # an earlier job failed would still satisfy a required check.
+  integrator-builds:
+    name: Integrator template builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the PR merge commit and its base
+
+      # Merges to development always build, because a public API change can break
+      # the template without touching any of the paths the script checks.
+      - name: Decide whether to build
+        id: scope
+        env:
+          ALWAYS: ${{ github.event_name == 'push' || github.base_ref == 'master' || startsWith(github.base_ref, 'release/') }}
+        run: |
+          needed=true
+          if [[ "$ALWAYS" != true ]]; then
+            needed="$(scripts/ci/integrator-builds-needed.sh)"
+          fi
+          if [[ "$needed" != true ]]; then
+            echo "Not built: no dependency, build or integrator-compat changes." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/setup-android-build
+        if: steps.scope.outputs.needed == 'true'
+
+      - name: Build the template app with every profile
+        if: steps.scope.outputs.needed == 'true'
+        run: |
+          export INTEGRATOR_COMPAT_JDK_17="$JAVA_HOME_17_X64"
+          export INTEGRATOR_COMPAT_JDK_21="$JAVA_HOME_21_X64"
+          integrator-compat/run.sh
+
+      - name: Add the results to the job summary
+        if: ${{ !cancelled() && steps.scope.outputs.needed == 'true' }}
+        run: |
+          summary=build/integrator-compat/summary.md
+          if [[ -f "$summary" ]]; then
+            cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload build logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: integrator-build-logs
+          path: build/integrator-compat/*.log
+          retention-days: 14
+          if-no-files-found: ignore
+
   test-app:
     name: Build test app and upload to BrowserStack
     if: github.event_name == 'push'

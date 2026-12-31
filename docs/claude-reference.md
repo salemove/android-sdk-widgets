@@ -338,7 +338,7 @@ Hooks live in `.git-hooks/` and are installed on every Gradle sync via `scripts/
 
 CI and releases run on GitHub Actions. The workflows replaced the Bitrise ones in November 2026 (commit 59dfb94c).
 
-- `ci.yml` runs on every PR and every push to `development`. It runs lint, Dokka, unit tests and `verifySnapshots`. On a push to `development` it also uploads the release test app to BrowserStack and keeps its APK and R8 mapping for 14 days.
+- `ci.yml` runs on every PR and every push to `development`. It runs lint, Dokka, unit tests, `verifySnapshots` and the integrator requirements scan. It builds the `integrator-compat` template app on dependency changes, on PRs to `master` or `release/**`, and on every push to `development` (see the [integrator-requirements skill](../.claude/skills/integrator-requirements/SKILL.md)). On a push to `development` it also uploads the release test app to BrowserStack and keeps its APK and R8 mapping for 14 days.
 - `deployment.yml` publishes a release to Maven Central. Start it by hand on `master`. It waits for approval in the `release` environment, then tags, creates the GitHub release and bumps the patch version.
 - `increment-project-version.yml` opens a PR that bumps `version.properties`.
 - `set-core-sdk-version.yml` and `set-telemetry-version.yml` open dependency PRs. The Core SDK and Telemetry repos start them after each release.

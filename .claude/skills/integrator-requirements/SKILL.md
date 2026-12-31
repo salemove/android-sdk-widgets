@@ -1,6 +1,6 @@
 ---
 name: integrator-requirements
-description: Check that the Widgets SDK still builds in an integrator's app at the declared minimum toolchain (Gradle, AGP, Kotlin, compileSdk, JDK). Use after changing any dependency version (gradle/libs.versions.toml, the Core or Telemetry version in version.properties, AGP, Kotlin, compileSdk), before a release, or when asked about integrator minimum requirements. Run the metadata scan, offer the template builds; it runs locally, not on CI.
+description: Check that the Widgets SDK still builds in an integrator's app at the declared minimum toolchain (Gradle, AGP, Kotlin, compileSdk, JDK). Use after changing any dependency version (gradle/libs.versions.toml, the Core or Telemetry version in version.properties, AGP, Kotlin, compileSdk), before a release, or when asked about integrator minimum requirements. Run the metadata scan, offer the template builds. CI runs both too, but a local run finds the problem before the PR.
 user-invocable: true
 trigger:
   - integrator requirements
@@ -37,6 +37,20 @@ compileSdk:
 A project hook (`.claude/hooks/integrator-requirements-reminder.sh`) reminds you after an Edit
 or Write to those two files. It does not see versions changed through shell commands, so the
 rule above still applies then.
+
+## On CI
+
+`ci.yml` runs both parts, so bot PRs and shell edits are covered too:
+
+- **Integrator requirements scan** (job `integrator-scan`): the metadata scan, on every PR and
+  every push to `development`. `deployment.yml` repeats it before publishing.
+- **Integrator template builds** (job `integrator-builds`): `run.sh` with every profile, on PRs
+  that change the paths in `scripts/ci/integrator-builds-needed.sh`, on every PR to `master` or
+  `release/**`, and on every push to `development`. On other PRs the job passes without building
+  and says so in its summary. When a build fails, download the `integrator-build-logs` artifact.
+
+The scan passes when a PR raises a minimum together with the dependency. CI then only adds a
+warning to the PR, so the reviewer still has to agree to the public requirement change.
 
 ## How to run
 

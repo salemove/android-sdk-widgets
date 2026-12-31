@@ -65,12 +65,14 @@ jobs:
 
       - uses: ./.github/actions/setup-android-build
 
-      - name: Unit tests and API docs
+      # The template builds already ran on the release PR (ci.yml).
+      - name: Unit tests, API docs and integrator requirements
         run: >
           ./gradlew
           :widgetssdk:testDebugUnitTest
           :app:testDebugUnitTest
           dokkaGeneratePublicationHtml
+          :widgetssdk:checkIntegratorRequirements
 
       - name: Publish to Maven Central
         env:

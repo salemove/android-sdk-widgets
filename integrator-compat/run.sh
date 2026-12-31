@@ -59,8 +59,9 @@ jdk_home() {
   fi
 }
 
+# Not simply the first line: with JAVA_TOOL_OPTIONS set, as on CI, java prints "Picked up ..." before it
 java_major() {
-  "$1/bin/java" -version 2>&1 | head -1 | sed -E 's/.*version "(1\.)?([0-9]+).*/\2/'
+  "$1/bin/java" -version 2>&1 | grep -m1 'version "' | sed -E 's/.*version "(1\.)?([0-9]+).*/\2/'
 }
 
 resolved() {
